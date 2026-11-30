@@ -300,16 +300,18 @@
       c.n.style.visibility = rx !== null && Math.hypot(x - rx, y - y1) < rr + 4 ? 'hidden' : '';
     };
     cars.forEach(place);
-    // head office pin with a slow pulse
+    // head office pin with a slow pulse (drawn larger on big screens)
     let ring = null;
     if (pin) {
+      const ps = Math.max(1.15, Math.min(2.4, W / 800));
       const cm = pin.bx + pin.bw / 2, cy = pin.by + pin.bh / 2, g = el('g', {}, L.top);
       el('rect', { x: r1(pin.bx), y: r1(pin.by), width: r1(pin.bw), height: r1(pin.bh), class: 'ink bld', 'stroke-opacity': 0.8 }, g);
-      ring = el('circle', { cx: r1(cm), cy: r1(cy), class: 'acc' }, g);
-      el('path', { d: `M${r1(cm)} ${r1(cy - 2)}L${r1(cm - 4.9)} ${r1(cy - 11.5)}A5.5 5.5 0 1 1 ${r1(cm + 4.9)} ${r1(cy - 11.5)}Z`, class: 'solid' }, g);
-      el('circle', { cx: r1(cm), cy: r1(cy - 14), r: 2, class: 'hole' }, g);
-      const left = cm > W - 130;
-      const t = el('text', { x: r1(left ? cm - 12 : cm + 12), y: r1(cy - 14), 'text-anchor': left ? 'end' : 'start', 'dominant-baseline': 'central', 'fill-opacity': 0.75 }, g);
+      const m = el('g', { transform: `translate(${r1(cm)} ${r1(cy)}) scale(${r1(ps)}) translate(${-r1(cm)} ${-r1(cy)})` }, g);
+      ring = el('circle', { cx: r1(cm), cy: r1(cy), class: 'acc' }, m);
+      el('path', { d: `M${r1(cm)} ${r1(cy - 2)}L${r1(cm - 4.9)} ${r1(cy - 11.5)}A5.5 5.5 0 1 1 ${r1(cm + 4.9)} ${r1(cy - 11.5)}Z`, class: 'solid' }, m);
+      el('circle', { cx: r1(cm), cy: r1(cy - 14), r: 2, class: 'hole' }, m);
+      const left = cm > W - 130 * ps;
+      const t = el('text', { x: r1(left ? cm - 12 : cm + 12), y: r1(cy - 14), 'text-anchor': left ? 'end' : 'start', 'dominant-baseline': 'central', 'fill-opacity': 0.85, class: 'lbl' }, m);
       t.textContent = 'Head office';
       var setRing = t => {
         const ph = reduce ? 0.4 : (t * 0.0006) % 1;
