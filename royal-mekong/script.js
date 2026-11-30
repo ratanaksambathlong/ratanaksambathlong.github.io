@@ -21,6 +21,17 @@
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
   };
   const seg = (x1, y1, x2, y2) => `M${r1(x1)} ${r1(y1)}L${r1(x2)} ${r1(y2)}`;
+  // dark mode: every car gets a warm glow and a headlight beam (hidden by CSS in light mode)
+  const lights = (L, len, hw, rad) => {
+    const g = el('g', { class: 'beam' }, L.mid);
+    if (rad) el('circle', { r: rad, fill: 'url(#halog)' }, g);
+    el('path', { d: `M0 0L${len} ${-hw}L${len} ${hw}Z`, fill: 'url(#beamg)' }, g);
+    return g;
+  };
+  const aim = (g, x, y, deg, hidden) => {
+    g.setAttribute('transform', `translate(${r1(x)} ${r1(y)}) rotate(${deg})`);
+    g.style.visibility = hidden ? 'hidden' : '';
+  };
 
   let W = 0, H = 0, VX = 0, scene = null, spot = null;
   // VX: where the drawing starts. About, Services and Contact keep their text in a solid
@@ -79,11 +90,13 @@
     for (let k = 0; k < Math.min(6, roadsOn.length); k++) {
       const q = roadsOn.splice(Math.floor(r() * roadsOn.length), 1)[0], dir = r() < 0.5 ? 1 : -1;
       cars.push({ ...q, lane: dir > 0 ? 0.32 : 0.68, p: q.lo + r() * (q.hi - q.lo), v: dir * (0.012 + r() * 0.015) / 16.7,
-        n: el('circle', { r: 1.6 * Math.max(1, S), 'fill-opacity': 0.6, class: 'solid-ink' }, L.mid) });
+        n: el('circle', { r: 1.6 * Math.max(1, S), 'fill-opacity': 0.6, class: 'solid-ink' }, L.mid), b: lights(L, 13 * Math.max(1, S), 3.5 * Math.max(1, S), 0) });
     }
     const place = c => {
       const q = c.ax ? P(c.strip + c.lane, c.p, 0) : P(c.p, c.strip + c.lane, 0);
       c.n.setAttribute('cx', r1(q[0])); c.n.setAttribute('cy', r1(q[1] - 1));
+      // the beam points the way the car drives (along the isometric road)
+      aim(c.b, q[0], q[1] - 1, Math.atan2(TH / 2, c.ax ? -TW / 2 : TW / 2) * 180 / Math.PI + (c.v < 0 ? 180 : 0));
     };
     cars.forEach(place);
 
@@ -290,7 +303,7 @@
     const cars = [];
     for (let n = 0; n < o.cars; n++) {
       const ax = n % (xs.length + 1), v = (r() < 0.5 ? -1 : 1) * (0.0007 + r() * 0.001) / 16.7;
-      cars.push({ ax, v, p: r(), n: el('rect', { width: ax ? 3 : 8, height: ax ? 8 : 3, 'fill-opacity': 0.6, class: 'solid-ink' }, L.mid) });
+      cars.push({ ax, v, p: r(), n: el('rect', { width: ax ? 3 : 8, height: ax ? 8 : 3, 'fill-opacity': 0.6, class: 'solid-ink' }, L.mid), b: lights(L, 16, 4, 0) });
     }
     const place = c => {
       let x, y;
@@ -298,22 +311,35 @@
       else { x = xs[c.ax - 1] + (c.v > 0 ? -6 : 6); y = c.p * H; }
       c.n.setAttribute('x', r1(c.ax ? x - 1.5 : x - 4)); c.n.setAttribute('y', r1(c.ax ? y - 4 : y - 1.5));
       c.n.style.visibility = rx !== null && Math.hypot(x - rx, y - y1) < rr + 4 ? 'hidden' : '';
+      aim(c.b, x, y, c.ax ? (c.v > 0 ? 90 : 270) : (c.v > 0 ? 0 : 180), c.n.style.visibility === 'hidden');
     };
     cars.forEach(place);
-    // head office pin with a slow pulse
-    let ring = null;
+    // head office pin with a slow pulse (drawn larger on big screens)
+    let rings = null;
     if (pin) {
-      const cm = pin.bx + pin.bw / 2, cy = pin.by + pin.bh / 2, g = el('g', {}, L.top);
+      const ps = Math.max(1.15, Math.min(2.4, W / 800));
+      const cm = pin.bx + pin.bw / 2, cy = pin.by + pin.bh / 2;
+      const mapUrl = document.querySelector('a[data-map]');          // the pin opens the same map link as the text link
+      const g = mapUrl
+        ? el('a', { href: mapUrl.href, target: '_blank', rel: 'noopener', 'aria-label': 'Head office on Google Maps' }, L.top)
+        : el('g', {}, L.top);
       el('rect', { x: r1(pin.bx), y: r1(pin.by), width: r1(pin.bw), height: r1(pin.bh), class: 'ink bld', 'stroke-opacity': 0.8 }, g);
-      ring = el('circle', { cx: r1(cm), cy: r1(cy), class: 'acc' }, g);
-      el('path', { d: `M${r1(cm)} ${r1(cy - 2)}L${r1(cm - 4.9)} ${r1(cy - 11.5)}A5.5 5.5 0 1 1 ${r1(cm + 4.9)} ${r1(cy - 11.5)}Z`, class: 'solid' }, g);
-      el('circle', { cx: r1(cm), cy: r1(cy - 14), r: 2, class: 'hole' }, g);
-      const left = cm > W - 130;
-      const t = el('text', { x: r1(left ? cm - 12 : cm + 12), y: r1(cy - 14), 'text-anchor': left ? 'end' : 'start', 'dominant-baseline': 'central', 'fill-opacity': 0.75 }, g);
+      const m = el('g', { transform: `translate(${r1(cm)} ${r1(cy)}) scale(${r1(ps)}) translate(${-r1(cm)} ${-r1(cy)})` }, g);
+      const left = cm > W - 130 * ps;
+      // an invisible box over the pin and its label makes the whole thing easy to click
+      el('rect', { x: r1(left ? cm - 90 : cm - 14), y: r1(cy - 34), width: 104, height: 52, class: 'hit' }, m);
+      rings = [el('circle', { cx: r1(cm), cy: r1(cy), class: 'acc ring' }, m), el('circle', { cx: r1(cm), cy: r1(cy), class: 'acc ring' }, m)];
+      el('path', { d: `M${r1(cm)} ${r1(cy - 2)}L${r1(cm - 4.9)} ${r1(cy - 11.5)}A5.5 5.5 0 1 1 ${r1(cm + 4.9)} ${r1(cy - 11.5)}Z`, class: 'solid' }, m);
+      el('circle', { cx: r1(cm), cy: r1(cy - 14), r: 2, class: 'hole' }, m);
+      const t = el('text', { x: r1(left ? cm - 12 : cm + 12), y: r1(cy - 14), 'text-anchor': left ? 'end' : 'start', 'dominant-baseline': 'central', 'fill-opacity': 0.85, class: 'lbl' }, m);
       t.textContent = 'Head office';
+      // two rings, half a cycle apart, grow and fade; with reduced motion one ring stands still
       var setRing = t => {
-        const ph = reduce ? 0.4 : (t * 0.0006) % 1;
-        ring.setAttribute('r', r1(6 + 26 * ph)); ring.setAttribute('stroke-opacity', r1(0.6 * (1 - ph) * 100) / 100);
+        rings.forEach((c, i) => {
+          const ph = reduce ? 0.45 : ((t * 0.0006) + i * 0.5) % 1;
+          c.setAttribute('r', r1(6 + 34 * ph));
+          c.setAttribute('stroke-opacity', reduce && i ? 0 : r1(0.85 * Math.pow(1 - ph, 1.3) * 100) / 100);
+        });
       };
       setRing(0);
     }
@@ -322,7 +348,7 @@
       idle: t => [(VX + W) / 2 + (W - VX) * 0.3 * Math.sin(t * 0.00035), H / 2 + H * 0.2 * Math.sin(t * 0.0005 + 1)],
       update(sx, sy, t, dt) {
         if (!reduce) for (const c of cars) { c.p = (c.p + c.v * dt + 1) % 1; place(c); }
-        if (ring && !reduce) setRing(t);
+        if (rings && !reduce) setRing(t);
       }
     };
   }
@@ -336,6 +362,12 @@
     svg.replaceChildren();
     if (kind !== 'city' && W < 721) return;       // phones: a plain solid page, no drawing
     const defs = el('defs', {}, svg);
+    const bm = el('linearGradient', { id: 'beamg', x1: 0, x2: 1, y1: 0, y2: 0 }, defs);
+    el('stop', { offset: 0, 'stop-color': '#f2f4f8', 'stop-opacity': 0.3 }, bm);
+    el('stop', { offset: 1, 'stop-color': '#f2f4f8', 'stop-opacity': 0 }, bm);
+    const hl = el('radialGradient', { id: 'halog' }, defs);
+    el('stop', { offset: 0, 'stop-color': '#ffe6a8', 'stop-opacity': 0.75 }, hl);
+    el('stop', { offset: 1, 'stop-color': '#ffe6a8', 'stop-opacity': 0 }, hl);
     const L = {};
     for (const n of ['back', 'art']) L[n] = el('g', {}, svg);
     const hotG = el('g', { class: 'hot', mask: 'url(#spot)' }, svg);
