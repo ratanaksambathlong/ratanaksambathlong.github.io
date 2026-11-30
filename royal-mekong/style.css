@@ -60,6 +60,9 @@ body {
 #bg a { pointer-events: auto; cursor: pointer; }
 #bg .hit { fill: transparent; stroke: none; pointer-events: all; }
 #bg .ring { stroke-width: 1.6; }
+#bg .beam { display: none; }   /* car lights: dark mode only */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #bg .beam { display: inline; } }
+:root[data-theme="dark"] #bg .beam { display: inline; }
 #bg a:hover .lbl { fill: var(--accent); }
 
 /* top bar: name on the left, links on the right */
