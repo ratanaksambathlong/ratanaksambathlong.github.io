@@ -301,21 +301,31 @@
     };
     cars.forEach(place);
     // head office pin with a slow pulse (drawn larger on big screens)
-    let ring = null;
+    let rings = null;
     if (pin) {
       const ps = Math.max(1.15, Math.min(2.4, W / 800));
-      const cm = pin.bx + pin.bw / 2, cy = pin.by + pin.bh / 2, g = el('g', {}, L.top);
+      const cm = pin.bx + pin.bw / 2, cy = pin.by + pin.bh / 2;
+      const mapUrl = document.querySelector('a[data-map]');          // the pin opens the same map link as the text link
+      const g = mapUrl
+        ? el('a', { href: mapUrl.href, target: '_blank', rel: 'noopener', 'aria-label': 'Head office on Google Maps' }, L.top)
+        : el('g', {}, L.top);
       el('rect', { x: r1(pin.bx), y: r1(pin.by), width: r1(pin.bw), height: r1(pin.bh), class: 'ink bld', 'stroke-opacity': 0.8 }, g);
       const m = el('g', { transform: `translate(${r1(cm)} ${r1(cy)}) scale(${r1(ps)}) translate(${-r1(cm)} ${-r1(cy)})` }, g);
-      ring = el('circle', { cx: r1(cm), cy: r1(cy), class: 'acc' }, m);
+      const left = cm > W - 130 * ps;
+      // an invisible box over the pin and its label makes the whole thing easy to click
+      el('rect', { x: r1(left ? cm - 90 : cm - 14), y: r1(cy - 34), width: 104, height: 52, class: 'hit' }, m);
+      rings = [el('circle', { cx: r1(cm), cy: r1(cy), class: 'acc ring' }, m), el('circle', { cx: r1(cm), cy: r1(cy), class: 'acc ring' }, m)];
       el('path', { d: `M${r1(cm)} ${r1(cy - 2)}L${r1(cm - 4.9)} ${r1(cy - 11.5)}A5.5 5.5 0 1 1 ${r1(cm + 4.9)} ${r1(cy - 11.5)}Z`, class: 'solid' }, m);
       el('circle', { cx: r1(cm), cy: r1(cy - 14), r: 2, class: 'hole' }, m);
-      const left = cm > W - 130 * ps;
       const t = el('text', { x: r1(left ? cm - 12 : cm + 12), y: r1(cy - 14), 'text-anchor': left ? 'end' : 'start', 'dominant-baseline': 'central', 'fill-opacity': 0.85, class: 'lbl' }, m);
       t.textContent = 'Head office';
+      // two rings, half a cycle apart, grow and fade; with reduced motion one ring stands still
       var setRing = t => {
-        const ph = reduce ? 0.4 : (t * 0.0006) % 1;
-        ring.setAttribute('r', r1(6 + 26 * ph)); ring.setAttribute('stroke-opacity', r1(0.6 * (1 - ph) * 100) / 100);
+        rings.forEach((c, i) => {
+          const ph = reduce ? 0.45 : ((t * 0.0006) + i * 0.5) % 1;
+          c.setAttribute('r', r1(6 + 34 * ph));
+          c.setAttribute('stroke-opacity', reduce && i ? 0 : r1(0.85 * Math.pow(1 - ph, 1.3) * 100) / 100);
+        });
       };
       setRing(0);
     }
@@ -324,7 +334,7 @@
       idle: t => [(VX + W) / 2 + (W - VX) * 0.3 * Math.sin(t * 0.00035), H / 2 + H * 0.2 * Math.sin(t * 0.0005 + 1)],
       update(sx, sy, t, dt) {
         if (!reduce) for (const c of cars) { c.p = (c.p + c.v * dt + 1) % 1; place(c); }
-        if (ring && !reduce) setRing(t);
+        if (rings && !reduce) setRing(t);
       }
     };
   }

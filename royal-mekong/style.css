@@ -57,6 +57,10 @@ body {
 #bg .sc { stop-color: var(--bg); }
 #bg text { fill: rgb(var(--ink-rgb)); font-size: 12px; font-family: inherit; }
 #bg .lbl { paint-order: stroke; stroke: var(--bg); stroke-width: 5px; stroke-linejoin: round; }
+#bg a { pointer-events: auto; cursor: pointer; }
+#bg .hit { fill: transparent; stroke: none; pointer-events: all; }
+#bg .ring { stroke-width: 1.6; }
+#bg a:hover .lbl { fill: var(--accent); }
 
 /* top bar: name on the left, links on the right */
 .bar {
@@ -186,6 +190,9 @@ h1 {
 .rows p, .rows dd { font-size: clamp(16px, 1.4vw, 19px); line-height: 1.5; }
 .rows p { color: var(--muted); }
 .rows address { font-style: normal; }
+.rows .map { display: inline-block; margin-top: 8px; color: var(--ink); font-size: clamp(14px, 1.2vw, 16px); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 4px; }
+.rows .map:hover, .rows .map:focus-visible { text-decoration-color: var(--accent); }
+.rows .map:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 dl.rows { grid-auto-rows: auto; }  /* Contact: the address and hours are longer than the rest, so no forced equal rows */
 @media (min-width: 721px) {
   .rows > * { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); align-items: baseline; }
