@@ -24,7 +24,7 @@
   // dark mode: every car gets a warm glow and a headlight beam (hidden by CSS in light mode)
   const lights = (L, len, hw, rad) => {
     const g = el('g', { class: 'beam' }, L.mid);
-    el('circle', { r: rad, fill: 'url(#halog)' }, g);
+    if (rad) el('circle', { r: rad, fill: 'url(#halog)' }, g);
     el('path', { d: `M0 0L${len} ${-hw}L${len} ${hw}Z`, fill: 'url(#beamg)' }, g);
     return g;
   };
@@ -90,7 +90,7 @@
     for (let k = 0; k < Math.min(6, roadsOn.length); k++) {
       const q = roadsOn.splice(Math.floor(r() * roadsOn.length), 1)[0], dir = r() < 0.5 ? 1 : -1;
       cars.push({ ...q, lane: dir > 0 ? 0.32 : 0.68, p: q.lo + r() * (q.hi - q.lo), v: dir * (0.012 + r() * 0.015) / 16.7,
-        n: el('circle', { r: 1.6 * Math.max(1, S), 'fill-opacity': 0.6, class: 'solid-ink' }, L.mid), b: lights(L, 34 * Math.max(1, S), 11 * Math.max(1, S), 10 * Math.max(1, S)) });
+        n: el('circle', { r: 1.6 * Math.max(1, S), 'fill-opacity': 0.6, class: 'solid-ink' }, L.mid), b: lights(L, 13 * Math.max(1, S), 3.5 * Math.max(1, S), 0) });
     }
     const place = c => {
       const q = c.ax ? P(c.strip + c.lane, c.p, 0) : P(c.p, c.strip + c.lane, 0);
@@ -303,7 +303,7 @@
     const cars = [];
     for (let n = 0; n < o.cars; n++) {
       const ax = n % (xs.length + 1), v = (r() < 0.5 ? -1 : 1) * (0.0007 + r() * 0.001) / 16.7;
-      cars.push({ ax, v, p: r(), n: el('rect', { width: ax ? 3 : 8, height: ax ? 8 : 3, 'fill-opacity': 0.6, class: 'solid-ink' }, L.mid), b: lights(L, 40, 12, 11) });
+      cars.push({ ax, v, p: r(), n: el('rect', { width: ax ? 3 : 8, height: ax ? 8 : 3, 'fill-opacity': 0.6, class: 'solid-ink' }, L.mid), b: lights(L, 16, 4, 0) });
     }
     const place = c => {
       let x, y;
@@ -363,8 +363,8 @@
     if (kind !== 'city' && W < 721) return;       // phones: a plain solid page, no drawing
     const defs = el('defs', {}, svg);
     const bm = el('linearGradient', { id: 'beamg', x1: 0, x2: 1, y1: 0, y2: 0 }, defs);
-    el('stop', { offset: 0, 'stop-color': '#ffe6a8', 'stop-opacity': 0.8 }, bm);
-    el('stop', { offset: 1, 'stop-color': '#ffe6a8', 'stop-opacity': 0 }, bm);
+    el('stop', { offset: 0, 'stop-color': '#f2f4f8', 'stop-opacity': 0.3 }, bm);
+    el('stop', { offset: 1, 'stop-color': '#f2f4f8', 'stop-opacity': 0 }, bm);
     const hl = el('radialGradient', { id: 'halog' }, defs);
     el('stop', { offset: 0, 'stop-color': '#ffe6a8', 'stop-opacity': 0.75 }, hl);
     el('stop', { offset: 1, 'stop-color': '#ffe6a8', 'stop-opacity': 0 }, hl);
