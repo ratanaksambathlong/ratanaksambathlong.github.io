@@ -149,25 +149,35 @@ h1 {
 .text p { font-size: clamp(17px, 1.5vw, 20px); line-height: 1.6; }
 .text p + p { margin-top: 1.1em; }
 .facts {
-  display: grid; gap: 24px 32px;
-  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  display: grid; gap: 0 32px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin-top: clamp(32px, 6vh, 64px);
   max-width: 56rem;
 }
-.facts > div { padding-top: 14px; border-top: 1px solid rgba(var(--ink-rgb), 0.3); }
+/* every tile spans the label row and the number row, which are shared across the tiles:
+   the tallest label sets the height, so the numbers line up */
+.facts > div {
+  display: grid; grid-template-rows: subgrid; grid-row: span 2; row-gap: 0;
+  padding-top: 14px; border-top: 1px solid rgba(var(--ink-rgb), 0.3);
+}
 .facts dt {
-  font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
+  font-size: 11px; line-height: 1.5; letter-spacing: 0.14em; text-transform: uppercase;
   color: var(--muted);
 }
-.facts dd { margin-top: 6px; font-size: clamp(22px, 2.6vw, 34px); }
+.facts dd { margin-top: 6px; font-size: clamp(22px, 2.6vw, 34px); line-height: 1.2; }
+@media (max-width: 520px) {
+  .facts { grid-template-columns: 1fr; gap: 24px; }
+  .facts > div { display: block; grid-row: auto; }
+}
 .rows {
   list-style: none;
+  display: grid; grid-auto-rows: 1fr;   /* all rows as tall as the tallest */
   margin-top: clamp(32px, 6vh, 64px);
   max-width: 56rem;
   border-bottom: 1px solid rgba(var(--ink-rgb), 0.3);
 }
 .rows > * {
-  display: grid; gap: 6px 32px;
+  display: grid; gap: 6px 32px; align-content: start;
   padding: 20px 0;
   border-top: 1px solid rgba(var(--ink-rgb), 0.3);
 }
@@ -175,6 +185,7 @@ h1 {
 .rows p, .rows dd { font-size: clamp(16px, 1.4vw, 19px); line-height: 1.5; }
 .rows p { color: var(--muted); }
 .rows address { font-style: normal; }
+dl.rows { grid-auto-rows: auto; }  /* Contact: the address and hours are longer than the rest, so no forced equal rows */
 @media (min-width: 721px) {
   .rows > * { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); align-items: baseline; }
 }
@@ -190,6 +201,17 @@ body:not([data-bg="city"]) main {
   border-right: 1px solid rgba(var(--ink-rgb), 0.14);
 }
 body:not([data-bg="city"]) main :is(h1, p, dt, dd, h2) { text-shadow: none; }
+body:not([data-bg="city"]) main { display: flex; flex-direction: column; padding-bottom: 28px; }
+
+/* a small line drawing fills the empty space at the foot of the text column */
+.art { margin-top: auto; padding-top: clamp(24px, 4vh, 48px); width: 100%; max-width: 56rem; }
+.art svg { display: block; width: 100%; height: auto; max-height: min(210px, 24vh); }
+.art path, .art rect, .art circle { fill: none; stroke: rgb(var(--ink-rgb)); stroke-opacity: 0.4; stroke-width: 1.2; stroke-linejoin: round; stroke-linecap: round; }
+.art .acc { stroke: var(--accent); stroke-opacity: 0.85; }
+.art .dash { stroke-dasharray: 4 5; }
+.art .bld { fill: var(--bg); }
+.art .solid { fill: var(--accent); stroke: none; }
+.art .hole { fill: var(--bg); stroke: none; }
 
 /* phones: the links become a full-screen list behind a button */
 @media (max-width: 720px) {
@@ -237,14 +259,21 @@ body:not([data-bg="city"]) main :is(h1, p, dt, dd, h2) { text-shadow: none; }
   body:not([data-bg="city"]) main { padding-top: clamp(128px, 8vw, 168px); }
 }
 
-/* marks the whole site as unfinished */
-.wip {
-  position: fixed; right: clamp(12px, 2vw, 24px); bottom: clamp(12px, 2vw, 24px);
-  z-index: 5;
-  padding: 5px 10px;
-  font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
-  color: var(--muted);
-  background: var(--bg);
-  border: 1px solid rgba(var(--ink-rgb), 0.3);
-  pointer-events: none;
+/* marks the whole site as unfinished: a small tag beside the logo and name */
+.brand .wip {
+  align-self: stretch; display: flex; align-items: center; text-align: center;   /* as tall as the two-line name */
+  margin-left: 0.9em; padding: 0 0.7em;
+  font-size: 0.6em; font-style: normal; letter-spacing: 0.14em; line-height: 1.3; white-space: nowrap;
+  color: var(--ink); opacity: 0.8;
+  border: 1px solid rgba(var(--ink-rgb), 0.45);
+}
+/* narrower than 900px there is no room beside the name: the tag sits under it */
+@media (max-width: 899px) {
+  .brand { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; align-items: center; }
+  .brand .logo { grid-row: span 2; }
+  .brand .wip { grid-column: 2; align-self: auto; justify-self: start; margin: 5px 0 0; padding: 1px 6px; font-size: 8.5px; }
+  .brand .wip br { display: none; }
+}
+@media (max-width: 400px) {
+  .brand { column-gap: 8px; }
 }
