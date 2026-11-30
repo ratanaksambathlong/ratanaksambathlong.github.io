@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>About · Royal Mekong Construction &amp; Development</title>
+<meta name="description" content="About Royal Mekong Construction &amp; Development, a Cambodian contractor for roads, bridges and buildings.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b1530" media="(prefers-color-scheme: dark)">
+<script>
+  // apply a saved light/dark choice before the page paints
+  try {
+    const t = localStorage.getItem('theme');
+    if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  } catch (e) {}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Didact+Gothic&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-bg="blueprint">
+<svg id="bg" aria-hidden="true" focusable="false"></svg>
+<header class="bar">
+  <a class="brand" href="index.html"><svg class="logo" viewBox="18 5.08 188 121.92" aria-hidden="true"><path class="n" d="M18 127 L92.28 15.63 A23.7 23.7 0 0 1 131.72 15.63 L206 127 L121.38 47.47 A13.7 13.7 0 0 0 102.62 47.47 Z"/><path fill="#F77B1B" d="M18 127 L104.96 64.8 A12.1 12.1 0 0 1 119.04 64.8 L206 127 L118.86 98.24 A21.9 21.9 0 0 0 105.14 98.24 Z"/></svg><span class="name"><b>Royal Mekong</b><i>Construction &amp; Development</i></span></a>
+  <nav id="menu" aria-label="Main">
+    <a href="index.html">Home</a>
+    <a href="about.html" aria-current="page">About</a>
+    <a href="services.html">Services</a>
+    <a href="contact.html">Contact</a>
+  </nav>
+  <button class="icon theme" id="theme" type="button" aria-label="Switch to dark mode">
+    <svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="8" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M9 1a8 8 0 0 1 0 16z" fill="currentColor"/></svg>
+  </button>
+  <button class="icon menu-btn" id="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="menu">
+    <svg class="i-menu" viewBox="0 0 18 18" aria-hidden="true"><path d="M1 4h16M1 9h16M1 14h16" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+    <svg class="i-close" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 2l14 14M16 2L2 16" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+  </button>
+</header>
+<main>
+  <h1>About</h1>
+  <div class="text">
+    <p>Royal Mekong Construction &amp; Development is a Cambodian contractor for roads, bridges and buildings, incorporated in 1998. We build for government ministries, universities and private clients, from rural roads and bridges to public buildings.</p>
+    <p>Our teams include engineers, surveyors and foremen, supported by a fleet of excavators, rollers, bulldozers, graders and trucks.</p>
+  </div>
+  <dl class="facts">
+    <div><dt>Incorporated</dt><dd>1998</dd></div>
+    <div><dt>Projects completed, last five years</dt><dd>20+</dd></div>
+    <div><dt>Provinces served since inception</dt><dd>20+</dd></div>
+  </dl>
+</main>
+<p class="wip">Work in progress</p>
+<script src="script.js"></script>
+</body>
+</html>

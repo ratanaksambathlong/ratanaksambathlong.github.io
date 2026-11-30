@@ -155,6 +155,32 @@
     opacity: 0.7; transform: none;
   }
 
+  /* the current project: a muted line under the links */
+  .now {
+    margin-top: 14px;
+    font-size: clamp(13px, 1.2vw, 15px);
+    color: var(--muted);
+    pointer-events: auto;
+  }
+  .now a {
+    color: var(--ink);
+    text-decoration: none;
+    padding-bottom: 2px;
+    background:
+      linear-gradient(var(--ink), var(--ink)) left bottom / 0% 1px no-repeat,
+      linear-gradient(var(--muted), var(--muted)) left bottom / 100% 1px no-repeat;
+    transition: background-size 0.35s cubic-bezier(.2, .7, .2, 1);
+  }
+  .now a:hover, .now a:focus-visible { background-size: 100% 1px, 100% 1px; }
+  .now a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  .now small {
+    margin-left: 6px;
+    padding: 1px 6px;
+    font-size: 0.8em; letter-spacing: 0.08em; text-transform: uppercase;
+    border: 1px solid var(--faint);
+    white-space: nowrap;
+  }
+
   /* map readout in the top corner */
   .readout {
     position: fixed;
@@ -306,6 +332,7 @@
     h1 { font-size: 40pt; }
     .rise { opacity: 1 !important; transform: none !important; animation: none !important; }
     nav { display: block; }
+    .now small { border: 0; }
     nav a { display: block; color: #000; background: none; margin-top: 6px; }
     nav a::after, nav a[target="_blank"]::after {
       content: "  " attr(href); position: static; opacity: 1; transform: none;
@@ -323,11 +350,12 @@
     h1 .rise:nth-child(1) { animation-delay: 0.35s; }
     h1 .rise:nth-child(2) { animation-delay: 0.55s; }
     nav.rise { animation-delay: 0.95s; transform: translateY(12px); }
+    .now.rise { animation-delay: 1.15s; }
     .readout.rise, .legend.rise, .theme.rise, .help-btn.rise { animation-delay: 1.6s; transform: none; }
   }
   @keyframes rise { to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) {
-    nav a, nav a::after, .theme svg, .note { transition: none; }
+    nav a, nav a::after, .now a, .theme svg, .note { transition: none; }
   }
 </style>
 </head>
@@ -371,6 +399,7 @@
     <a href="https://github.com/ratanaksambathlong" target="_blank" rel="me noopener">GitHub</a>
     <a href="mailto:contact@ratanaksambathlong.com">Email</a>
   </nav>
+  <p class="now rise"><span>Currently working on</span> <a href="/royal-mekong/">Royal Mekong website</a> <small>Work in progress</small></p>
 </main>
 <script>
 (() => {
