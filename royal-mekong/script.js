@@ -1,0 +1,489 @@
+(() => {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.getElementById('bg');
+  const kind = document.body.dataset.bg;       // city | blueprint | siteplan | location
+  // still drawing for reduced motion, and for phones in data-saver mode
+  const saveData = !!(navigator.connection && navigator.connection.saveData);
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches || saveData;
+
+  const el = (tag, attrs, parent) => {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  };
+  const r1 = n => Math.round(n * 10) / 10;
+  const rng = seed => { let s = seed; return () => (s = s * 16807 % 2147483647) / 2147483647; };
+  // the same cell always gets the same number, whatever the screen size
+  const hash = (a, b, s) => {
+    let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(s | 0, 1274126177);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  const seg = (x1, y1, x2, y2) => `M${r1(x1)} ${r1(y1)}L${r1(x2)} ${r1(y2)}`;
+
+  let W = 0, H = 0, VX = 0, scene = null, spot = null;
+  // VX: where the drawing starts. About, Services and Contact keep their text in a solid
+  // left column (min(60rem, 64vw), see style.css), so the drawing lives to its right.
+
+  // ---- the four drawings ----
+  // Every scene draws its lines once. update() only touches what moves.
+  // L.art: still lines (copied in orange under a spotlight that follows the pointer)
+  // L.mid: lines that move, faded like the rest   L.top: details drawn at full strength
+
+  // Home: isometric wireframe city
+  function city(L) {
+    const TW = Math.max(52, Math.min(100, W / 17)), TH = TW / 2, S = TW / 56, R = 6, M = 0.16;
+    const ox = W / 2, oy = H / 2;
+    const P = (x, y, z) => [ox + (x - y) * TW / 2, oy + (x + y) * TH / 2 - z];
+    const pt = (x, y, z) => { const q = P(x, y, z); return r1(q[0]) + ' ' + r1(q[1]); };
+    const K = Math.ceil((W / TW + (H + 200) / TH) / 2) + 3;
+    const mod = a => ((a % R) + R) % R;
+    let edges = '', dash = '';
+    const cells = [];
+    for (let i = -K; i < K; i++) for (let j = -K; j < K; j++) {
+      const c = P(i + 0.5, j + 0.5, 0);
+      if (c[0] < -70 || c[0] > W + 70 || c[1] < -30 || c[1] > H + 210) continue;
+      const ri = mod(i) === 0, rj = mod(j) === 0;
+      if (ri && rj) continue;
+      if (ri) {
+        edges += seg(...P(i, j, 0), ...P(i, j + 1, 0)) + seg(...P(i + 1, j, 0), ...P(i + 1, j + 1, 0));
+        dash += seg(...P(i + 0.5, j + 0.2, 0), ...P(i + 0.5, j + 0.8, 0));
+      } else if (rj) {
+        edges += seg(...P(i, j, 0), ...P(i + 1, j, 0)) + seg(...P(i, j + 1, 0), ...P(i + 1, j + 1, 0));
+        dash += seg(...P(i + 0.2, j + 0.5, 0), ...P(i + 0.8, j + 0.5, 0));
+      } else {
+        const u = hash(i, j, 1);
+        if (u < 0.46) continue;                                   // empty plot
+        if (u < 0.48) cells.push({ i, j, lot: true });            // empty lot with a crane
+        else cells.push({ i, j, b: (u < 0.97 ? 12 + hash(i, j, 2) * 38 : 80 + hash(i, j, 2) * 50) * S });
+      }
+    }
+    cells.sort((a, b) => (a.i + a.j) - (b.i + b.j));              // back to front
+    const roads = el('g', { class: 'ink' }, L.art);
+    el('path', { d: edges, 'stroke-opacity': 0.26 }, roads);
+    el('path', { d: dash, 'stroke-opacity': 0.14, 'stroke-dasharray': '3 5' }, roads);
+
+    // a few small cars on the roads that cross the screen
+    const r = rng(7), range = (ax, strip) => {
+      let lo = null, hi = null;
+      for (let p = -K; p <= K; p += 0.5) {
+        const q = ax ? P(strip + 0.5, p, 0) : P(p, strip + 0.5, 0);
+        if (q[0] > 0 && q[0] < W && q[1] > 0 && q[1] < H) { if (lo === null) lo = p; hi = p; }
+      }
+      return lo === null || hi - lo < 4 ? null : { ax, strip, lo, hi };
+    };
+    const roadsOn = [];
+    for (let s = Math.ceil(-K / R) * R; s <= K; s += R) for (const ax of [0, 1]) { const q = range(ax, s); if (q) roadsOn.push(q); }
+    const cars = [];
+    for (let k = 0; k < Math.min(6, roadsOn.length); k++) {
+      const q = roadsOn.splice(Math.floor(r() * roadsOn.length), 1)[0], dir = r() < 0.5 ? 1 : -1;
+      cars.push({ ...q, lane: dir > 0 ? 0.32 : 0.68, p: q.lo + r() * (q.hi - q.lo), v: dir * (0.012 + r() * 0.015) / 16.7,
+        n: el('circle', { r: 1.6 * Math.max(1, S), 'fill-opacity': 0.6, class: 'solid-ink' }, L.mid) });
+    }
+    const place = c => {
+      const q = c.ax ? P(c.strip + c.lane, c.p, 0) : P(c.p, c.strip + c.lane, 0);
+      c.n.setAttribute('cx', r1(q[0])); c.n.setAttribute('cy', r1(q[1] - 1));
+    };
+    cars.forEach(place);
+
+    const faces = (c, h) => {
+      const x0 = c.i + M, x1 = c.i + 1 - M, y0 = c.j + M, y1 = c.j + 1 - M;
+      return `M${pt(x1, y0, 0)}L${pt(x1, y1, 0)}L${pt(x1, y1, h)}L${pt(x1, y0, h)}Z` +
+             `M${pt(x0, y1, 0)}L${pt(x1, y1, 0)}L${pt(x1, y1, h)}L${pt(x0, y1, h)}Z` +
+             `M${pt(x1, y0, h)}L${pt(x1, y1, h)}L${pt(x0, y1, h)}L${pt(x0, y0, h)}Z`;
+    };
+    // a tower crane standing in the middle of an empty lot (the dashed square)
+    const crane = (c, h) => {
+      const x = c.i + 0.5, y = c.j + 0.5, a = 0.85, b = 0.35, m = 0.06, apex = h + 24 * S, step = 9 * S;
+      // lattice mast: two rails with cross bracing
+      let d = seg(...P(x, y - m, 0), ...P(x, y - m, apex)) + seg(...P(x, y + m, 0), ...P(x, y + m, apex));
+      for (let z = 0, k = 0; z + step <= apex + 0.1; z += step, k++) d += k % 2 ? seg(...P(x, y + m, z), ...P(x, y - m, z + step)) : seg(...P(x, y - m, z), ...P(x, y + m, z + step));
+      return d +
+             seg(...P(x - b, y, h), ...P(x + a, y, h)) +                      // jib and counter-jib
+             seg(...P(x, y, apex), ...P(x + a, y, h)) + seg(...P(x, y, apex), ...P(x - b, y, h)) +
+             seg(...P(x + a * 0.8, y, h), ...P(x + a * 0.8, y, h - 20 * S));  // hook line
+    };
+    const site = c => `M${pt(c.i + M, c.j + M, 0)}L${pt(c.i + 1 - M, c.j + M, 0)}L${pt(c.i + 1 - M, c.j + 1 - M, 0)}L${pt(c.i + M, c.j + 1 - M, 0)}Z`;
+    const bg = el('g', { class: 'ink' }, L.mid);
+    const lg = el('g', { class: 'acc' }, L.mid);
+    for (const c of cells) {
+      if (c.lot) {
+        el('path', { d: site(c), 'stroke-opacity': 0.35, 'stroke-dasharray': '3 4' }, lg);
+        c.h = 48 * S; c.g = 0; c.n = el('path', { d: crane(c, c.h), 'stroke-opacity': 0.6 }, lg);
+      }
+      else { c.cur = c.h = c.b; c.g = 0; c.n = el('path', { d: faces(c, c.b), class: 'bld', 'stroke-opacity': 0.26 }, bg); }
+    }
+
+    return {
+      spotR: TW * 3.4,
+      idle: t => { const q = P(6 * Math.sin(t * 0.00035), -2 + 5 * Math.sin(t * 0.0005 + 1.3), 0); return q; },
+      update(sx, sy, t, dt, on) {
+        const a = (sx - ox) / (TW / 2), b = (sy - oy) / (TH / 2), px = (a + b) / 2, py = (b - a) / 2;
+        const k = 1 - Math.pow(0.92, dt / 16.7);
+        for (const c of cells) {
+          const g = on ? Math.exp(-((c.i + 0.5 - px) ** 2 + (c.j + 0.5 - py) ** 2) / 9) : 0;
+          if (c.lot) {
+            const h = (48 + 16 * g) * S;
+            if (Math.abs(h - c.h) > 0.1) { c.h = h; c.n.setAttribute('d', crane(c, h)); }
+            if (Math.abs(g - c.g) > 0.02 || (g === 0 && c.g !== 0)) { c.g = g; c.n.setAttribute('stroke-opacity', 0.6 + 0.3 * g); }
+            continue;
+          }
+          const tgt = c.b + 60 * S * g;
+          c.cur += reduce ? tgt - c.cur : (tgt - c.cur) * k;
+          const moved = Math.abs(c.cur - c.h) > 0.1, tint = Math.abs(g - c.g) > 0.02 || (g === 0 && c.g !== 0);
+          if (moved) { c.h = c.cur; c.n.setAttribute('d', faces(c, c.cur)); }
+          if (tint) {
+            c.g = g;
+            c.n.setAttribute('stroke-opacity', Math.min(1, (0.26 + 0.55 * g) * (g > 0.35 ? 1.15 : 1)));
+            c.n.classList.toggle('lit', g > 0.35);
+          }
+        }
+        for (const c of cars) {
+          if (!reduce) { c.p += c.v * dt; if (c.p > c.hi) c.p = c.lo; else if (c.p < c.lo) c.p = c.hi; }
+          place(c);
+        }
+      }
+    };
+  }
+
+  // About: blueprint elevation with a section line that follows the pointer
+  function blueprint(L) {
+    const gy = H - 46, r = rng(5), sc = Math.max(0.55, Math.min(1, (W - VX) / 700));
+    const maxH = Math.min(gy - 120, H * 0.7);
+    const bs = [];
+    for (let x = VX + 24; ;) {
+      const w = (58 + r() * 56) * sc;
+      if (x + w > W - 40) break;
+      bs.push({ x, w, h: 60 + r() * (maxH - 60) });
+      x += w + (30 + r() * 40) * sc;
+    }
+    if (bs.length >= 3) { const c = bs[bs.length - 2]; c.con = true; c.h = maxH * 0.8; }
+    // faint grid
+    let grid = '';
+    for (let x = 0; x <= W; x += 40) grid += seg(x + 0.5, 0, x + 0.5, H);
+    for (let y = 0; y <= H; y += 40) grid += seg(0, y + 0.5, W, y + 0.5);
+    el('path', { d: grid, class: 'ink', 'stroke-opacity': 0.06 }, L.back);
+    const art = el('g', { class: 'ink' }, L.art);
+    el('path', { d: seg(0, gy, W, gy), 'stroke-opacity': 0.3 }, art);
+    let tall = null, con = null;
+    for (const b of bs) {
+      const top = gy - b.h;
+      if (b.con) { con = b; continue; }
+      if (!tall || b.h > tall.h) tall = b;
+      let d = `M${r1(b.x)} ${r1(top)}h${r1(b.w)}v${r1(b.h)}h${-r1(b.w)}Z`;
+      for (let y = gy - 20; y > top + 8; y -= 20) d += seg(b.x, y, b.x + b.w, y);
+      el('path', { d, 'stroke-opacity': 0.3 }, art);
+    }
+    let hook = null, hookBox = null, cx0 = 0, mt = 0;
+    if (con) {
+      const built = gy - con.h * 0.5, top = gy - con.h;
+      let d = '';
+      for (let k = 0; k <= 3; k++) { const x = con.x + k * con.w / 3; d += seg(x, gy, x, built); }
+      for (let y = gy - 20; y >= built - 0.1; y -= 20) d += seg(con.x, y, con.x + con.w, y);
+      el('path', { d, 'stroke-opacity': 0.3 }, art);
+      el('path', { d: `M${r1(con.x)} ${r1(top)}h${r1(con.w)}v${r1(con.h * 0.5)}h${-r1(con.w)}Z`, 'stroke-opacity': 0.15, 'stroke-dasharray': '3 5' }, art);
+      // crane, always orange
+      cx0 = con.x + con.w * 0.7; mt = top - 22;
+      const g = el('g', { class: 'acc', 'stroke-opacity': 0.75 }, L.top);
+      el('path', { d: seg(cx0, gy, cx0, mt - 12) + seg(cx0 - 36, mt, cx0 + 90, mt) + seg(cx0, mt - 12, cx0 - 36, mt) + seg(cx0, mt - 12, cx0 + 90, mt) }, g);
+      hook = el('path', {}, g);
+      hookBox = el('rect', { width: 8, height: 6, x: r1(cx0 + 60) }, g);
+    }
+    if (tall) {
+      const dx = tall.x + tall.w + 10;
+      el('path', { d: seg(dx, gy, dx, gy - tall.h) + seg(dx - 3, gy + 3, dx + 3, gy - 3) + seg(dx - 3, gy - tall.h + 3, dx + 3, gy - tall.h - 3), 'stroke-opacity': 0.35 }, art);
+    }
+    // dashed section line "A"
+    const y0 = 96, y1 = gy + 18, sect = el('g', {}, L.top);
+    el('path', { d: seg(0, y0, 0, y1), class: 'acc', 'stroke-opacity': 0.55, 'stroke-dasharray': '10 4 2 4' }, sect);
+    for (const y of [y0, y1]) {
+      el('circle', { cx: 0, cy: y, r: 8, class: 'bld acc', 'stroke-opacity': 0.8 }, sect);
+      const t = el('text', { x: 0, y, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 11 }, sect);
+      t.textContent = 'A';
+    }
+    const setHook = t => {
+      if (!con) return;
+      const hy = mt + 36 + 14 * Math.sin(t * 0.001);
+      hook.setAttribute('d', seg(cx0 + 64, mt, cx0 + 64, hy));
+      hookBox.setAttribute('y', r1(hy));
+    };
+    setHook(0);
+    return {
+      spotR: 130, band: true,
+      idle: t => [(VX + W) / 2 + (W - VX) * 0.4 * Math.sin(t * 0.0003), 0],
+      update(sx, sy, t) { sect.setAttribute('transform', `translate(${r1(sx)} 0)`); if (!reduce) setHook(t); }
+    };
+  }
+
+  // Services and Contact: site plan seen from above
+  function plan(L, o) {
+    const r = rng(o.seed), y1 = Math.round(H * o.y), xs = o.xs.map(f => Math.round(VX + (W - VX) * f)), rr = 30;
+    const rx = o.round ? xs[xs.length - 1] : null;
+    // blocks between the roads
+    const edge = [VX, ...xs.flatMap(x => [x - 12, x + 12]), W], cols = [];
+    for (let i = 0; i < edge.length; i += 2) cols.push([edge[i], edge[i + 1]]);
+    const bl = [];
+    for (const [a, b] of cols) for (const [c, d] of [[0, y1 - 12], [y1 + 12, H]]) {
+      const x0 = a + 18, x1 = b - 18, ya = c + (c === 0 ? 96 : 18), yb = d - (d >= H ? 10 : 18);
+      if (x1 - x0 < 40 || yb - ya < 30) continue;
+      const nx = Math.max(1, Math.round((x1 - x0) / o.plot)), ny = Math.max(1, Math.round((yb - ya) / (o.plot * 0.8)));
+      const pw = (x1 - x0) / nx, ph = (yb - ya) / ny;
+      for (let p = 0; p < nx; p++) for (let q = 0; q < ny; q++) {
+        const m = 7 + r() * 8, skip = r() < o.empty, jy = r() * 8, jw = r() * 16, jh = r() * 12;
+        if (!skip) bl.push({ bx: x0 + p * pw + m, by: ya + q * ph + m * 0.6 + jy, bw: pw - 2 * m - jw, bh: ph - 2 * m - jh });
+      }
+    }
+    let hatch = null, pin = null;
+    if (o.hatch && bl.length > 3) hatch = bl[Math.floor(bl.length / 2)];
+    if (o.pin) {
+      const tx = xs[0] + 130 < W ? xs[0] + 90 : xs[0] - 90, ty = o.pin * H;
+      let bd = 1e9;
+      for (const b of bl) { const d = Math.hypot(b.bx + b.bw / 2 - tx, b.by + b.bh / 2 - ty); if (d < bd) { bd = d; pin = b; } }
+    }
+    // roads: edges, dashed centre lines, roundabout, zebra crossings
+    const k = Math.sqrt(rr * rr - 144);
+    const cE = xs.map(x => x === rx ? [x - k, x + k] : [x - 12, x + 12]);
+    const cC = xs.map(x => x === rx ? [x - rr - 6, x + rr + 6] : [x - 30, x + 30]);
+    const run = (cuts, y) => { let d = '', s = VX; for (const [a, b] of cuts) { d += seg(s, y, a, y); s = b; } return d + seg(s, y, W, y); };
+    let e = run(cE, y1 - 12) + run(cE, y1 + 12), c = run(cC, y1);
+    for (const x of xs) {
+      const ee = x === rx ? k : 12, cc = x === rx ? rr + 6 : 30;
+      for (const xx of [x - 12, x + 12]) e += seg(xx, 0, xx, y1 - ee) + seg(xx, y1 + ee, xx, H);
+      c += seg(x, 0, x, y1 - cc) + seg(x, y1 + cc, x, H);
+    }
+    if (rx !== null) {
+      const q0 = Math.asin(12 / rr), pc = a => [rx + rr * Math.cos(a), y1 + rr * Math.sin(a)];
+      for (let q = 0; q < 4; q++) {
+        const a = pc(q * Math.PI / 2 + q0), b = pc((q + 1) * Math.PI / 2 - q0);
+        e += `M${r1(a[0])} ${r1(a[1])}A${rr} ${rr} 0 0 1 ${r1(b[0])} ${r1(b[1])}`;
+      }
+      e += `M${rx - 11} ${y1}a11 11 0 1 0 22 0a11 11 0 1 0 -22 0`;
+    }
+    let z = '';
+    if (o.zebra) {
+      const x1 = xs[0];
+      for (let q = 0; q < 5; q++) {
+        const d = -9 + q * 4.5;
+        z += seg(x1 - 27, y1 + d, x1 - 17, y1 + d) + seg(x1 + 17, y1 + d, x1 + 27, y1 + d) +
+             seg(x1 + d, y1 - 27, x1 + d, y1 - 17) + seg(x1 + d, y1 + 17, x1 + d, y1 + 27);
+      }
+    }
+    const art = el('g', { class: 'ink' }, L.art);
+    el('path', { d: e, 'stroke-opacity': 0.3 }, art);
+    el('path', { d: c, 'stroke-opacity': 0.14, 'stroke-dasharray': '6 6' }, art);
+    el('path', { d: z, 'stroke-opacity': 0.22 }, art);
+    let bd = '';
+    for (const b of bl) if (b !== pin) bd += `M${r1(b.bx)} ${r1(b.by)}h${r1(b.bw)}v${r1(b.bh)}h${-r1(b.bw)}Z`;
+    el('path', { d: bd, 'stroke-opacity': 0.28 }, art);
+    if (hatch) {
+      let d = '';
+      for (let t = -hatch.bh; t < hatch.bw; t += 8) {
+        let xa = hatch.bx + t, ya = hatch.by + hatch.bh, xb = xa + hatch.bh, yb = hatch.by;
+        if (xa < hatch.bx) { ya -= hatch.bx - xa; xa = hatch.bx; }
+        if (xb > hatch.bx + hatch.bw) { yb += xb - (hatch.bx + hatch.bw); xb = hatch.bx + hatch.bw; }
+        if (xa < xb) d += seg(xa, ya, xb, yb);
+      }
+      el('path', { d, class: 'acc', 'stroke-opacity': 0.45 }, L.mid);
+    }
+    // a few cars
+    const cars = [];
+    for (let n = 0; n < o.cars; n++) {
+      const ax = n % (xs.length + 1), v = (r() < 0.5 ? -1 : 1) * (0.0007 + r() * 0.001) / 16.7;
+      cars.push({ ax, v, p: r(), n: el('rect', { width: ax ? 3 : 8, height: ax ? 8 : 3, 'fill-opacity': 0.6, class: 'solid-ink' }, L.mid) });
+    }
+    const place = c => {
+      let x, y;
+      if (c.ax === 0) { x = VX + c.p * (W - VX); y = y1 + (c.v > 0 ? 6 : -6); }
+      else { x = xs[c.ax - 1] + (c.v > 0 ? -6 : 6); y = c.p * H; }
+      c.n.setAttribute('x', r1(c.ax ? x - 1.5 : x - 4)); c.n.setAttribute('y', r1(c.ax ? y - 4 : y - 1.5));
+      c.n.style.visibility = rx !== null && Math.hypot(x - rx, y - y1) < rr + 4 ? 'hidden' : '';
+    };
+    cars.forEach(place);
+    // head office pin with a slow pulse
+    let ring = null;
+    if (pin) {
+      const cm = pin.bx + pin.bw / 2, cy = pin.by + pin.bh / 2, g = el('g', {}, L.top);
+      el('rect', { x: r1(pin.bx), y: r1(pin.by), width: r1(pin.bw), height: r1(pin.bh), class: 'ink bld', 'stroke-opacity': 0.8 }, g);
+      ring = el('circle', { cx: r1(cm), cy: r1(cy), class: 'acc' }, g);
+      el('path', { d: `M${r1(cm)} ${r1(cy - 2)}L${r1(cm - 4.9)} ${r1(cy - 11.5)}A5.5 5.5 0 1 1 ${r1(cm + 4.9)} ${r1(cy - 11.5)}Z`, class: 'solid' }, g);
+      el('circle', { cx: r1(cm), cy: r1(cy - 14), r: 2, class: 'hole' }, g);
+      const left = cm > W - 130;
+      const t = el('text', { x: r1(left ? cm - 12 : cm + 12), y: r1(cy - 14), 'text-anchor': left ? 'end' : 'start', 'dominant-baseline': 'central', 'fill-opacity': 0.75 }, g);
+      t.textContent = 'Head office';
+      var setRing = t => {
+        const ph = reduce ? 0.4 : (t * 0.0006) % 1;
+        ring.setAttribute('r', r1(6 + 26 * ph)); ring.setAttribute('stroke-opacity', r1(0.6 * (1 - ph) * 100) / 100);
+      };
+      setRing(0);
+    }
+    return {
+      spotR: Math.min(250, (W - VX) * 0.45),
+      idle: t => [(VX + W) / 2 + (W - VX) * 0.3 * Math.sin(t * 0.00035), H / 2 + H * 0.2 * Math.sin(t * 0.0005 + 1)],
+      update(sx, sy, t, dt) {
+        if (!reduce) for (const c of cars) { c.p = (c.p + c.v * dt + 1) % 1; place(c); }
+        if (ring && !reduce) setRing(t);
+      }
+    };
+  }
+
+  // ---- put a drawing on the page ----
+  function build() {
+    W = window.innerWidth; H = window.innerHeight;
+    VX = kind === 'city' || W < 721 ? 0 : Math.min(960, W * 0.64);
+    scene = null; spot = null;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.replaceChildren();
+    if (kind !== 'city' && W < 721) return;       // phones: a plain solid page, no drawing
+    const defs = el('defs', {}, svg);
+    const L = {};
+    for (const n of ['back', 'art']) L[n] = el('g', {}, svg);
+    const hotG = el('g', { class: 'hot', mask: 'url(#spot)' }, svg);
+    for (const n of ['mid']) L[n] = el('g', {}, svg);
+    const scrimG = el('g', {}, svg);
+    L.top = el('g', {}, svg);
+
+    scene = ({ city, blueprint, siteplan: l => plan(l, { seed: 9, xs: [0.3, 0.7], y: 0.46, round: true, zebra: true, empty: 0.15, plot: 85, cars: 6, hatch: true }),
+      location: l => plan(l, { seed: 4, xs: [0.6], y: 0.56, zebra: true, empty: 0.3, plot: 95, cars: 4, pin: 0.74 }) })[kind](L);
+    hotG.append(...[...L.art.cloneNode(true).childNodes]);
+
+    // spotlight: shows the orange copy only near the pointer
+    const m = el('mask', { id: 'spot', maskUnits: 'userSpaceOnUse', x: 0, y: 0, width: W, height: H }, defs);
+    const sg = el('radialGradient', { id: 'sg' }, defs);
+    el('stop', { offset: 0, 'stop-color': '#fff' }, sg);
+    el('stop', { offset: 0.5, 'stop-color': '#fff', 'stop-opacity': 0.55 }, sg);
+    el('stop', { offset: 1, 'stop-color': '#fff', 'stop-opacity': 0 }, sg);
+    if (scene.band) {
+      const bgd = el('linearGradient', { id: 'bandg', x1: 0, x2: 1, y1: 0, y2: 0 }, defs);
+      el('stop', { offset: 0, 'stop-color': '#fff', 'stop-opacity': 0 }, bgd);
+      el('stop', { offset: 0.5, 'stop-color': '#fff' }, bgd);
+      el('stop', { offset: 1, 'stop-color': '#fff', 'stop-opacity': 0 }, bgd);
+      spot = el('rect', { y: 0, width: scene.spotR * 2, height: H, fill: 'url(#bandg)' }, m);
+    } else {
+      spot = el('circle', { r: scene.spotR, fill: 'url(#sg)' }, m);
+    }
+
+    // Home only: a soft fade in the page colour behind the header and the headline
+    if (kind === 'city') {
+      const stop = (g, o, a) => el('stop', { offset: o, class: 'sc', 'stop-opacity': a }, g);
+      let f;
+      if (W >= 721) {
+        f = el('radialGradient', { id: 'f1', cx: 0, cy: 1, r: 1 }, defs);       // headline sits bottom left
+        stop(f, 0, 0.82); stop(f, 0.4, 0.75); stop(f, 1, 0);
+      } else {
+        f = el('linearGradient', { id: 'f1', x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+        stop(f, 0, 0.2); stop(f, 0.5, 0.7); stop(f, 1, 0.82);
+      }
+      el('rect', { width: W, height: H, fill: 'url(#f1)' }, scrimG);
+      const tg = el('linearGradient', { id: 'f2', x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+      stop(tg, 0, 0.85); stop(tg, 1, 0);
+      el('rect', { width: W, height: Math.max(90, Math.round(W * 0.075)), fill: 'url(#f2)' }, scrimG);
+    }
+  }
+
+  // ---- pointer ----
+  let lastInput = performance.now();
+  const ptr = { x: 0, y: 0, on: false };
+  const point = e => { ptr.x = e.clientX; ptr.y = e.clientY; ptr.on = true; lastInput = performance.now(); };
+  if (!reduce) {
+    window.addEventListener('pointermove', point, { passive: true });
+    window.addEventListener('pointerdown', point, { passive: true });
+    window.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') ptr.on = false; });
+    window.addEventListener('pointercancel', () => { ptr.on = false; });
+    document.addEventListener('mouseleave', () => { ptr.on = false; });
+  }
+
+  const moveSpot = (x, y) => {
+    if (scene.band) spot.setAttribute('x', r1(x - scene.spotR));
+    else { spot.setAttribute('cx', r1(x)); spot.setAttribute('cy', r1(y)); }
+  };
+
+  // ---- light / dark switch, remembered on this device ----
+  const themeBtn = document.getElementById('theme');
+  const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+  const isDark = () => document.documentElement.dataset.theme
+    ? document.documentElement.dataset.theme === 'dark' : darkQuery.matches;
+  const themeMetas = document.querySelectorAll('meta[name="theme-color"]');
+  function applyTheme() {
+    const dark = isDark();
+    themeBtn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+    themeMetas.forEach(m => m.setAttribute('content', dark ? '#0b1530' : '#ffffff'));
+  }
+  themeBtn.addEventListener('click', () => {
+    const next = isDark() ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('theme', next); } catch (e) {}
+    applyTheme();
+  });
+  darkQuery.addEventListener('change', applyTheme);
+
+  // ---- menu: on phones the links open as a full-screen list ----
+  const bar = document.querySelector('.bar');
+  const menuBtn = document.getElementById('menu-btn');
+  const page = document.querySelector('main');
+  const phone = window.matchMedia('(max-width: 720px)');
+  function setMenu(open, focusBack = true) {
+    bar.classList.toggle('open', open);
+    document.documentElement.classList.toggle('locked', open);
+    page.inert = open;
+    menuBtn.setAttribute('aria-expanded', String(open));
+    menuBtn.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+    if (open) bar.querySelector('nav a').focus();
+    else if (focusBack) menuBtn.focus();
+  }
+  menuBtn.addEventListener('click', () => setMenu(!bar.classList.contains('open')));
+  phone.addEventListener('change', () => { if (!phone.matches) setMenu(false, false); });
+  document.addEventListener('keydown', e => {
+    if (!bar.classList.contains('open')) return;
+    if (e.key === 'Escape') { setMenu(false); return; }
+    if (e.key !== 'Tab') return;
+    // keep Tab inside the open menu
+    const items = [...bar.querySelectorAll('a, button')];
+    const first = items[0], last = items[items.length - 1];
+    if (!bar.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+
+  // the bar gets a background once the page scrolls under it
+  const onScroll = () => bar.classList.toggle('scrolled', window.scrollY > 8);
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+
+
+  build();
+  let sx = 0, sy = 0;
+  if (scene) [sx, sy] = scene.idle(0);
+  const still = () => {
+    if (!scene) return;
+    svg.querySelector('.hot').style.display = 'none';
+    scene.update(sx, sy, 0, 0, false);
+  };
+  if (reduce) still();
+  // phone toolbars change the height while scrolling: only rebuild for real size changes
+  window.addEventListener('resize', () => {
+    const w = window.innerWidth, h = window.innerHeight;
+    if (w === W && h <= H && H - h < 200) return;
+    build();
+    if (scene) [sx, sy] = scene.idle(0);
+    if (reduce) still();
+  });
+  if (reduce) return;
+
+  let last = 0;
+  function frame(now) {
+    requestAnimationFrame(frame);
+    if (!scene) return;
+    const idle = now - lastInput;
+    // about 30 fps is plenty; after a minute untouched, 15 to save battery
+    if (now - last < (idle > 60000 ? 66 : 33)) return;
+    const dt = Math.min(100, now - last || 33);
+    last = now;
+    const [tx, ty] = ptr.on ? [ptr.x, ptr.y] : scene.idle(now);
+    const k = Math.min(1, 0.15 * dt / 33);
+    sx += (tx - sx) * k; sy += (ty - sy) * k;
+    moveSpot(sx, sy);
+    scene.update(sx, sy, now, dt, true);
+  }
+  requestAnimationFrame(frame);
+})();
