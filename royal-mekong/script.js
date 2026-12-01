@@ -250,7 +250,7 @@
     let hatch = null, pin = null;
     if (o.hatch && bl.length > 3) hatch = bl[Math.floor(bl.length / 2)];
     if (o.pin) {
-      const tx = xs[0] + 130 < W ? xs[0] + 90 : xs[0] - 90, ty = o.pin * H;
+      const tx = xs[0] + 130 < W ? xs[0] + 70 : xs[0] - 70, ty = y1 + 60;      // just off the crossroads, the focal point of the drawing
       let bd = 1e9;
       for (const b of bl) { const d = Math.hypot(b.bx + b.bw / 2 - tx, b.by + b.bh / 2 - ty); if (d < bd) { bd = d; pin = b; } }
     }
@@ -328,18 +328,16 @@
       const left = cm > W - 130 * ps;
       // an invisible box over the pin and its label makes the whole thing easy to click
       el('rect', { x: r1(left ? cm - 90 : cm - 14), y: r1(cy - 34), width: 104, height: 52, class: 'hit' }, m);
-      rings = [el('circle', { cx: r1(cm), cy: r1(cy), class: 'acc ring' }, m), el('circle', { cx: r1(cm), cy: r1(cy), class: 'acc ring' }, m)];
+      rings = [el('circle', { cx: r1(cm), cy: r1(cy), class: 'acc ring' }, m)];
       el('path', { d: `M${r1(cm)} ${r1(cy - 2)}L${r1(cm - 4.9)} ${r1(cy - 11.5)}A5.5 5.5 0 1 1 ${r1(cm + 4.9)} ${r1(cy - 11.5)}Z`, class: 'solid' }, m);
       el('circle', { cx: r1(cm), cy: r1(cy - 14), r: 2, class: 'hole' }, m);
       const t = el('text', { x: r1(left ? cm - 12 : cm + 12), y: r1(cy - 14), 'text-anchor': left ? 'end' : 'start', 'dominant-baseline': 'central', 'fill-opacity': 0.85, class: 'lbl' }, m);
       t.textContent = 'Head office';
-      // two rings, half a cycle apart, grow and fade; with reduced motion one ring stands still
+      // one slow, soft ring (about 5 seconds a cycle); with reduced motion it stands still
       var setRing = t => {
-        rings.forEach((c, i) => {
-          const ph = reduce ? 0.45 : ((t * 0.0006) + i * 0.5) % 1;
-          c.setAttribute('r', r1(6 + 34 * ph));
-          c.setAttribute('stroke-opacity', reduce && i ? 0 : r1(0.85 * Math.pow(1 - ph, 1.3) * 100) / 100);
-        });
+        const ph = reduce ? 0.45 : (t * 0.0002) % 1;
+        rings[0].setAttribute('r', r1(6 + 24 * ph));
+        rings[0].setAttribute('stroke-opacity', r1(0.5 * Math.pow(1 - ph, 1.5) * 100) / 100);
       };
       setRing(0);
     }
@@ -376,7 +374,7 @@
     L.top = el('g', {}, svg);
 
     scene = ({ city, blueprint, siteplan: l => plan(l, { seed: 9, xs: [0.3, 0.7], y: 0.46, round: true, zebra: true, empty: 0.15, plot: 85, cars: 6, hatch: true }),
-      location: l => plan(l, { seed: 4, xs: [0.6], y: 0.56, zebra: true, empty: 0.3, plot: 95, cars: 4, pin: 0.74 }) })[kind](L);
+      location: l => plan(l, { seed: 4, xs: [0.6], y: 0.56, zebra: true, empty: 0.3, plot: 95, cars: 4, pin: true }) })[kind](L);
     hotG.append(...[...L.art.cloneNode(true).childNodes]);
 
     // spotlight: shows the orange copy only near the pointer
