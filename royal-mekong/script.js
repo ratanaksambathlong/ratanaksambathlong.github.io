@@ -108,14 +108,16 @@
     };
     // a tower crane standing in the middle of an empty lot (the dashed square)
     const crane = (c, h) => {
-      const x = c.i + 0.5, y = c.j + 0.5, a = 0.85, b = 0.35, m = 0.06, apex = h + 24 * S, step = 9 * S;
+      const x = c.i + 0.5, y = c.j + 0.5, A = 0.85, B = 0.35, m = 0.06, apex = h + 24 * S, step = 9 * S;
+      const dx = Math.cos(c.th), dy = Math.sin(c.th);                   // which way the jib points (grid direction)
+      const tip = P(x + A * dx, y + A * dy, h), tail = P(x - B * dx, y - B * dy, h), hook = P(x + A * 0.8 * dx, y + A * 0.8 * dy, h);
       // lattice mast: two rails with cross bracing
       let d = seg(...P(x, y - m, 0), ...P(x, y - m, apex)) + seg(...P(x, y + m, 0), ...P(x, y + m, apex));
       for (let z = 0, k = 0; z + step <= apex + 0.1; z += step, k++) d += k % 2 ? seg(...P(x, y + m, z), ...P(x, y - m, z + step)) : seg(...P(x, y - m, z), ...P(x, y + m, z + step));
-      return d +
-             seg(...P(x - b, y, h), ...P(x + a, y, h)) +                      // jib and counter-jib
-             seg(...P(x, y, apex), ...P(x + a, y, h)) + seg(...P(x, y, apex), ...P(x - b, y, h)) +
-             seg(...P(x + a * 0.8, y, h), ...P(x + a * 0.8, y, h - 20 * S));  // hook line
+      const top = P(x, y, apex);
+      return d + seg(...tail, ...tip) +                                  // jib and counter-jib
+             seg(...top, ...tip) + seg(...top, ...tail) +
+             seg(hook[0], hook[1], hook[0], hook[1] + c.hk);             // hook line
     };
     const site = c => `M${pt(c.i + M, c.j + M, 0)}L${pt(c.i + 1 - M, c.j + M, 0)}L${pt(c.i + 1 - M, c.j + 1 - M, 0)}L${pt(c.i + M, c.j + 1 - M, 0)}Z`;
     const bg = el('g', { class: 'ink' }, L.mid);
@@ -123,7 +125,7 @@
     for (const c of cells) {
       if (c.lot) {
         el('path', { d: site(c), 'stroke-opacity': 0.35, 'stroke-dasharray': '3 4' }, lg);
-        c.h = 48 * S; c.g = 0; c.n = el('path', { d: crane(c, c.h), 'stroke-opacity': 0.6 }, lg);
+        c.h = 48 * S; c.g = 0; c.th = 0; c.hk = 20 * S; c.ph = hash(c.i, c.j, 5) * 6.28; c.n = el('path', { d: crane(c, c.h), 'stroke-opacity': 0.6 }, lg);
       }
       else { c.cur = c.h = c.b; c.g = 0; c.n = el('path', { d: faces(c, c.b), class: 'bld', 'stroke-opacity': 0.26 }, bg); }
     }
@@ -138,7 +140,16 @@
           const g = on ? Math.exp(-((c.i + 0.5 - px) ** 2 + (c.j + 0.5 - py) ** 2) / 9) : 0;
           if (c.lot) {
             const h = (48 + 16 * g) * S;
-            if (Math.abs(h - c.h) > 0.1) { c.h = h; c.n.setAttribute('d', crane(c, h)); }
+            // the jib turns slowly toward the pointer when it is near, with a faint sway of its own; the hook bobs
+            const cx = c.i + 0.5, cy = c.j + 0.5, sway = reduce ? 0 : 0.18 * Math.sin(t * 0.0004 + c.ph);
+            let tgt = sway;
+            if (on) {
+              const ex = px - cx, ey = py - cy, w = Math.exp(-(ex * ex + ey * ey) / 30);
+              if (w > 0.05) { const df = Math.atan2(Math.sin(Math.atan2(ey, ex) - sway), Math.cos(Math.atan2(ey, ex) - sway)); tgt = sway + df * w * 0.8; }
+            }
+            const th = reduce ? tgt : c.th + (tgt - c.th) * (1 - Math.pow(0.96, dt / 16.7));
+            const hk = (20 + (reduce ? 0 : 3 * Math.sin(t * 0.0007 + c.ph))) * S;
+            if (Math.abs(h - c.h) > 0.1 || Math.abs(th - c.th) > 0.004 || Math.abs(hk - c.hk) > 0.15) { c.h = h; c.th = th; c.hk = hk; c.n.setAttribute('d', crane(c, h)); }
             if (Math.abs(g - c.g) > 0.02 || (g === 0 && c.g !== 0)) { c.g = g; c.n.setAttribute('stroke-opacity', 0.6 + 0.3 * g); }
             continue;
           }
