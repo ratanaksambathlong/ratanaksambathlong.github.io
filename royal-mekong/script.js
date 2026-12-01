@@ -108,14 +108,16 @@
     };
     // a tower crane standing in the middle of an empty lot (the dashed square)
     const crane = (c, h) => {
-      const x = c.i + 0.5, y = c.j + 0.5, a = 0.85, b = 0.35, m = 0.06, apex = h + 24 * S, step = 9 * S;
+      const x = c.i + 0.5, y = c.j + 0.5, A = 0.85, B = 0.35, m = 0.06, apex = h + 24 * S, step = 9 * S;
+      const dx = Math.cos(c.th), dy = Math.sin(c.th);                   // which way the jib points (grid direction)
+      const tip = P(x + A * dx, y + A * dy, h), tail = P(x - B * dx, y - B * dy, h), hook = P(x + A * 0.8 * dx, y + A * 0.8 * dy, h);
       // lattice mast: two rails with cross bracing
       let d = seg(...P(x, y - m, 0), ...P(x, y - m, apex)) + seg(...P(x, y + m, 0), ...P(x, y + m, apex));
       for (let z = 0, k = 0; z + step <= apex + 0.1; z += step, k++) d += k % 2 ? seg(...P(x, y + m, z), ...P(x, y - m, z + step)) : seg(...P(x, y - m, z), ...P(x, y + m, z + step));
-      return d +
-             seg(...P(x - b, y, h), ...P(x + a, y, h)) +                      // jib and counter-jib
-             seg(...P(x, y, apex), ...P(x + a, y, h)) + seg(...P(x, y, apex), ...P(x - b, y, h)) +
-             seg(...P(x + a * 0.8, y, h), ...P(x + a * 0.8, y, h - 20 * S));  // hook line
+      const top = P(x, y, apex);
+      return d + seg(...tail, ...tip) +                                  // jib and counter-jib
+             seg(...top, ...tip) + seg(...top, ...tail) +
+             seg(hook[0], hook[1], hook[0], hook[1] + c.hk);             // hook line
     };
     const site = c => `M${pt(c.i + M, c.j + M, 0)}L${pt(c.i + 1 - M, c.j + M, 0)}L${pt(c.i + 1 - M, c.j + 1 - M, 0)}L${pt(c.i + M, c.j + 1 - M, 0)}Z`;
     const bg = el('g', { class: 'ink' }, L.mid);
@@ -123,7 +125,7 @@
     for (const c of cells) {
       if (c.lot) {
         el('path', { d: site(c), 'stroke-opacity': 0.35, 'stroke-dasharray': '3 4' }, lg);
-        c.h = 48 * S; c.g = 0; c.n = el('path', { d: crane(c, c.h), 'stroke-opacity': 0.6 }, lg);
+        c.h = 48 * S; c.g = 0; c.th = 0; c.hk = 20 * S; c.ph = hash(c.i, c.j, 5) * 6.28; c.n = el('path', { d: crane(c, c.h), 'stroke-opacity': 0.6 }, lg);
       }
       else { c.cur = c.h = c.b; c.g = 0; c.n = el('path', { d: faces(c, c.b), class: 'bld', 'stroke-opacity': 0.26 }, bg); }
     }
@@ -138,7 +140,16 @@
           const g = on ? Math.exp(-((c.i + 0.5 - px) ** 2 + (c.j + 0.5 - py) ** 2) / 9) : 0;
           if (c.lot) {
             const h = (48 + 16 * g) * S;
-            if (Math.abs(h - c.h) > 0.1) { c.h = h; c.n.setAttribute('d', crane(c, h)); }
+            // the jib turns slowly toward the pointer when it is near, with a faint sway of its own; the hook bobs
+            const cx = c.i + 0.5, cy = c.j + 0.5, sway = reduce ? 0 : 0.18 * Math.sin(t * 0.0004 + c.ph);
+            let tgt = sway;
+            if (on) {
+              const ex = px - cx, ey = py - cy, w = Math.exp(-(ex * ex + ey * ey) / 30);
+              if (w > 0.05) { const df = Math.atan2(Math.sin(Math.atan2(ey, ex) - sway), Math.cos(Math.atan2(ey, ex) - sway)); tgt = sway + df * w * 0.8; }
+            }
+            const th = reduce ? tgt : c.th + (tgt - c.th) * (1 - Math.pow(0.96, dt / 16.7));
+            const hk = (20 + (reduce ? 0 : 3 * Math.sin(t * 0.0007 + c.ph))) * S;
+            if (Math.abs(h - c.h) > 0.1 || Math.abs(th - c.th) > 0.004 || Math.abs(hk - c.hk) > 0.15) { c.h = h; c.th = th; c.hk = hk; c.n.setAttribute('d', crane(c, h)); }
             if (Math.abs(g - c.g) > 0.02 || (g === 0 && c.g !== 0)) { c.g = g; c.n.setAttribute('stroke-opacity', 0.6 + 0.3 * g); }
             continue;
           }
@@ -250,7 +261,7 @@
     let hatch = null, pin = null;
     if (o.hatch && bl.length > 3) hatch = bl[Math.floor(bl.length / 2)];
     if (o.pin) {
-      const tx = xs[0] + 130 < W ? xs[0] + 90 : xs[0] - 90, ty = o.pin * H;
+      const tx = xs[0] + 130 < W ? xs[0] + 70 : xs[0] - 70, ty = y1 + 60;      // just off the crossroads, the focal point of the drawing
       let bd = 1e9;
       for (const b of bl) { const d = Math.hypot(b.bx + b.bw / 2 - tx, b.by + b.bh / 2 - ty); if (d < bd) { bd = d; pin = b; } }
     }
@@ -328,18 +339,16 @@
       const left = cm > W - 130 * ps;
       // an invisible box over the pin and its label makes the whole thing easy to click
       el('rect', { x: r1(left ? cm - 90 : cm - 14), y: r1(cy - 34), width: 104, height: 52, class: 'hit' }, m);
-      rings = [el('circle', { cx: r1(cm), cy: r1(cy), class: 'acc ring' }, m), el('circle', { cx: r1(cm), cy: r1(cy), class: 'acc ring' }, m)];
+      rings = [el('circle', { cx: r1(cm), cy: r1(cy), class: 'acc ring' }, m)];
       el('path', { d: `M${r1(cm)} ${r1(cy - 2)}L${r1(cm - 4.9)} ${r1(cy - 11.5)}A5.5 5.5 0 1 1 ${r1(cm + 4.9)} ${r1(cy - 11.5)}Z`, class: 'solid' }, m);
       el('circle', { cx: r1(cm), cy: r1(cy - 14), r: 2, class: 'hole' }, m);
       const t = el('text', { x: r1(left ? cm - 12 : cm + 12), y: r1(cy - 14), 'text-anchor': left ? 'end' : 'start', 'dominant-baseline': 'central', 'fill-opacity': 0.85, class: 'lbl' }, m);
       t.textContent = 'Head office';
-      // two rings, half a cycle apart, grow and fade; with reduced motion one ring stands still
+      // one slow, soft ring (about 5 seconds a cycle); with reduced motion it stands still
       var setRing = t => {
-        rings.forEach((c, i) => {
-          const ph = reduce ? 0.45 : ((t * 0.0006) + i * 0.5) % 1;
-          c.setAttribute('r', r1(6 + 34 * ph));
-          c.setAttribute('stroke-opacity', reduce && i ? 0 : r1(0.85 * Math.pow(1 - ph, 1.3) * 100) / 100);
-        });
+        const ph = reduce ? 0.45 : (t * 0.0002) % 1;
+        rings[0].setAttribute('r', r1(6 + 24 * ph));
+        rings[0].setAttribute('stroke-opacity', r1(0.5 * Math.pow(1 - ph, 1.5) * 100) / 100);
       };
       setRing(0);
     }
@@ -376,7 +385,7 @@
     L.top = el('g', {}, svg);
 
     scene = ({ city, blueprint, siteplan: l => plan(l, { seed: 9, xs: [0.3, 0.7], y: 0.46, round: true, zebra: true, empty: 0.15, plot: 85, cars: 6, hatch: true }),
-      location: l => plan(l, { seed: 4, xs: [0.6], y: 0.56, zebra: true, empty: 0.3, plot: 95, cars: 4, pin: 0.74 }) })[kind](L);
+      location: l => plan(l, { seed: 4, xs: [0.6], y: 0.56, zebra: true, empty: 0.3, plot: 95, cars: 4, pin: true }) })[kind](L);
     hotG.append(...[...L.art.cloneNode(true).childNodes]);
 
     // spotlight: shows the orange copy only near the pointer

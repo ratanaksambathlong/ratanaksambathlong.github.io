@@ -223,6 +223,12 @@ body:not([data-bg="city"]) main { display: flex; flex-direction: column; padding
 .art .bld { fill: var(--bg); }
 .art .solid { fill: var(--accent); stroke: none; }
 .art .hole { fill: var(--bg); stroke: none; }
+.art a { cursor: pointer; }
+.art .hit { fill: transparent; stroke: none; pointer-events: all; }
+@media (prefers-reduced-motion: no-preference) {
+  .art .ring { transform-box: fill-box; transform-origin: center; animation: art-ring 5s ease-out infinite; }
+}
+@keyframes art-ring { from { transform: scale(0.6); opacity: 0.55; } to { transform: scale(2.3); opacity: 0; } }
 
 /* phones: the links become a full-screen list behind a button */
 @media (max-width: 720px) {
