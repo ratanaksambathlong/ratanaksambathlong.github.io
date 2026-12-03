@@ -564,11 +564,137 @@
   if ('ResizeObserver' in window) new ResizeObserver(fit).observe(svg); else window.addEventListener('resize', fit);
   const lock = () => document.getAnimations().forEach((a) => { if (/^art-/.test(a.animationName || '')) a.startTime = 0; });
   lock();
+
+  // Contact: the surveyor's sight line. It draws out to the staff, then sways up and down a little while the staff
+  // tick it points at lights up. Near the pointer (or a finger) it stays drawn and follows it, like the section
+  // line on About. The timing comes from the page clock (10 s loop), so it stays in step with the other drawings.
+  let run = () => {};
+  const sight = art.querySelector('.sight'), tick = art.querySelector('.tick');
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches || !!(navigator.connection && navigator.connection.saveData);
+  if (sight && tick && !still) {
+    const X0 = 160, X1 = 420, Y0 = 84;
+    const ease = (u) => u * u * (3 - 2 * u), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+    let w = 0, near = false, wasNear = false, py = Y0, sy = Y0, curY = Y0, raf = 0, prev = 0;   // w: how much the pointer has taken over, 0 to 1
+    const toSvg = (e) => { const m = svg.getScreenCTM(); return m ? new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()) : null; };
+    window.addEventListener('pointermove', (e) => {
+      const p = toSvg(e);
+      near = !!p && p.x > 100 && p.x < 470 && p.y > 30 && p.y < 196;      // the instrument, the sight line and the staff
+      if (near) py = clamp(p.y, 76, 174);                                   // stay on the staff
+    }, { passive: true });
+    window.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') near = false; });
+    window.addEventListener('pointercancel', () => { near = false; });
+    document.documentElement.addEventListener('pointerleave', () => { near = false; });
+    const frame = (now) => {
+      raf = requestAnimationFrame(frame);
+      const dt = Math.min(100, now - prev || 16.7); prev = now;
+      const u = (now % 10000) / 10000;
+      const drawn = u < 0.45 ? ease(u / 0.45) : 1;
+      const sway = ease(clamp((u - 0.45) / 0.1, 0, 1));
+      const fade = u < 0.88 ? 1 : u > 0.97 ? 0 : 1 - ease((u - 0.88) / 0.09);
+      const lit = u < 0.5 ? 0 : u < 0.56 ? ease((u - 0.5) / 0.06) : u < 0.7 ? 1 : u < 0.78 ? 1 - ease((u - 0.7) / 0.08) : 0;
+      const idleY = Y0 + 6 * Math.sin(now * Math.PI / 2500) * sway;
+      if (near && !wasNear) sy = curY;
+      wasNear = near;
+      sy += (py - sy) * (1 - Math.exp(-dt / 110));
+      w += ((near ? 1 : 0) - w) * (1 - Math.exp(-dt / 140));
+      const y = curY = idleY + (sy - idleY) * w;
+      const P = drawn + (1 - drawn) * w, op = fade + (1 - fade) * w, tk = lit + (1 - lit) * w;
+      sight.setAttribute('d', `M${X0} ${Y0}L${(X0 + (X1 - X0) * P).toFixed(1)} ${(Y0 + (y - Y0) * P).toFixed(1)}`);
+      sight.style.strokeOpacity = (0.85 * op).toFixed(3);
+      const i = Math.round((clamp(y, 80, 170) - 80) / 10);                  // the staff tick nearest to where the line points
+      tick.setAttribute('d', `M420 ${80 + i * 10}h${i % 2 ? 5 : 8}`);
+      tick.style.strokeOpacity = tk.toFixed(3);
+    };
+    run = (on) => {
+      if (on && !raf) { prev = 0; raf = requestAnimationFrame(frame); }
+      else if (!on && raf) { cancelAnimationFrame(raf); raf = 0; }
+    };
+    run(true);
+  }
+  // Pointer reactions (a mouse, or a finger dragged across the drawing). Nothing here is needed to read the page,
+  // and it is all off for reduced motion and data saver.
+  if (!still) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+    const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; };
+    const pt = (e) => { const m = svg.getScreenCTM(); return m ? new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()) : null; };
+    const watch = (onMove, onLeave) => {
+      art.addEventListener('pointermove', (e) => { const p = pt(e); if (p) onMove(p); }, { passive: true });
+      art.addEventListener('pointerleave', onLeave);
+      art.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') onLeave(); });
+      art.addEventListener('pointercancel', onLeave);
+    };
+    const ov = mk('g', { class: 'ov' }, svg);
+
+    if (art.querySelector('.hang')) {
+      // Services: the pointer's height fills the building up to it; service names and drawings light up together
+      const floors = [...art.querySelectorAll('.fl')];
+      let floorsOn = false;
+      const floorsOff = () => { if (!floorsOn) return; floorsOn = false; art.classList.remove('aim-bld'); floors.forEach((f) => { f.style.fillOpacity = ''; }); lock(); };
+      const items = [...document.querySelectorAll('.rows > li')], keys = ['road', 'bridge', 'bld', 'canal'];
+      const mark = (k) => items.forEach((li, i) => li.classList.toggle('on', keys[i] === k));
+      const link = (k) => { keys.forEach((n) => art.classList.toggle('l-' + n, n === k)); mark(k); lock(); };
+      let cur = null, last = 'mouse';
+      items.forEach((li, i) => {
+        li.addEventListener('pointerdown', (e) => { last = e.pointerType; });
+        li.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') link(cur = keys[i]); });
+        li.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') link(cur = null); });
+        li.addEventListener('click', () => { if (last !== 'mouse') link(cur = cur === keys[i] ? null : keys[i]); });
+      });
+      watch((p) => {
+        if (p.x > 430 && p.x < 550 && p.y > 40 && p.y < 190) {
+          floorsOn = true; art.classList.add('aim-bld');
+          const n = clamp(Math.ceil((180 - p.y) / 24), 0, 5);
+          floors.forEach((f, i) => { f.style.fillOpacity = i < n ? 0.24 : 0; });
+        } else floorsOff();
+        mark(p.x > 35 && p.x < 165 && p.y > 88 ? 'road' : p.x > 200 && p.x < 400 && p.y > 95 ? 'bridge' : p.x > 430 && p.x < 550 && p.y > 40 ? 'bld' : p.x > 620 && p.x < 780 && p.y > 150 ? 'canal' : null);
+      }, () => { floorsOff(); if (!cur) mark(null); });
+    }
+
+    if (art.querySelector('.cable')) {
+      // About: the crane trolley slides to the pointer and the hook follows its height; over a building the nearest floor line lights
+      const hook = art.querySelector('.hook'), cable = art.querySelector('.cable');
+      const trolley = mk('rect', { x: 368, y: 13.5, width: 8, height: 5, class: 'solidov', opacity: 0 }, ov);
+      const cr = { on: false, x: 372, y: 78, tx: 372, ty: 78, raf: 0, last: 0 };
+      const craneFrame = (now) => {
+        cr.raf = requestAnimationFrame(craneFrame);
+        const dt = Math.min(100, now - cr.last || 16.7); cr.last = now;
+        const k = 1 - Math.exp(-dt / 110);
+        cr.x += (cr.tx - cr.x) * k; cr.y += (cr.ty - cr.y) * k;
+        cable.setAttribute('d', `M${cr.x.toFixed(1)} 16V${cr.y.toFixed(1)}`);
+        hook.setAttribute('x', (cr.x - 4).toFixed(1)); hook.setAttribute('y', cr.y.toFixed(1)); trolley.setAttribute('x', (cr.x - 4).toFixed(1));
+        if (!cr.on && Math.abs(cr.x - 372) < 0.3 && Math.abs(cr.y - 78) < 0.3) {
+          cancelAnimationFrame(cr.raf); cr.raf = 0;
+          cable.setAttribute('d', 'M372 16V78'); hook.setAttribute('x', 368); hook.setAttribute('y', 78); trolley.setAttribute('opacity', 0);
+          art.classList.remove('aim-crane'); lock();
+        }
+      };
+      const lnl = mk('path', { d: 'M0 0', class: 'ovl', opacity: 0 }, ov), tri = mk('path', { d: 'M0 0', class: 'solidov', opacity: 0 }, ov);
+      const tall = [180, 158, 136, 114, 92, 70], frame = [180, 158, 136, 114, 90, 70, 50];
+      const lvOff = () => { lnl.setAttribute('opacity', 0); tri.setAttribute('opacity', 0); };
+      watch((p) => {
+        if (p.x > 290 && p.x < 420 && p.y > 0 && p.y < 182) {
+          cr.on = true; cr.tx = clamp(p.x, 312, 402); cr.ty = clamp(p.y - 4, 40, 172);
+          art.classList.add('aim-crane'); trolley.setAttribute('opacity', 1);
+          if (!cr.raf) { cr.last = 0; cr.raf = requestAnimationFrame(craneFrame); }
+        } else { cr.on = false; cr.tx = 372; cr.ty = 78; }
+        let lines = null, x1 = 0, x2 = 0;
+        if (p.x > 30 && p.x < 120 && p.y > 55 && p.y < 186) { lines = tall; x1 = 40; x2 = 110; }
+        else if (p.x > 140 && p.x < 280 && p.y > 38 && p.y < 186) { lines = frame; x1 = 150; x2 = 270; }
+        if (lines) {
+          const y = lines.reduce((a, b) => (Math.abs(b - p.y) < Math.abs(a - p.y) ? b : a));
+          lnl.setAttribute('d', `M${x1} ${y}H${x2}`); lnl.setAttribute('opacity', 1);
+          tri.setAttribute('d', `M${x2 + 3} ${y}l7 -4v8z`); tri.setAttribute('opacity', 1);
+        } else lvOff();
+      }, () => { cr.on = false; cr.tx = 372; cr.ty = 78; lvOff(); });
+    }
+  }
   if (!('IntersectionObserver' in window)) return;
   let seen = true;
   const apply = () => {
     const off = !seen || document.hidden;
     art.classList.toggle('off', off);
+    run(!off);
     if (!off) lock();      // after a pause, line up with the page clock again
   };
   new IntersectionObserver((e) => { seen = e[e.length - 1].isIntersecting; apply(); }).observe(art);

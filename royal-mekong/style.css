@@ -83,7 +83,7 @@ body {
   text-transform: uppercase;
   text-decoration: none;
 }
-.logo { width: 26px; height: auto; flex: none; }
+.logo { width: 26px; height: auto; flex: none; overflow: visible; }
 .logo .n { fill: var(--ink); }
 .brand .name { display: flex; flex-direction: column; white-space: nowrap; line-height: 1.15; }
 .brand b { font-weight: 400; }
@@ -227,6 +227,8 @@ body:not([data-bg="city"]) main { display: flex; flex-direction: column; padding
 .art .hit { fill: transparent; stroke: none; pointer-events: all; }
 /* floor bands: invisible until animated, so reduced motion keeps the still drawing */
 .art .fl { fill: var(--accent); fill-opacity: 0; stroke: none; }
+/* the survey staff tick is hidden until script.js lights it (the sight line itself is animated there) */
+.art .tick { stroke-opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .art .ring { transform-box: fill-box; transform-origin: center; animation: art-ring 5s linear infinite; }
 }
@@ -239,12 +241,43 @@ body:not([data-bg="city"]) main { display: flex; flex-direction: column; padding
   .art .hang { animation: art-hang 10s ease-in-out infinite backwards; animation-delay: var(--d, 0s); }
   .art .fl { animation: art-fill 10s ease-in-out infinite; animation-delay: var(--d, 0s); }
   .art .wave { animation: art-wave 10s linear infinite; }
-  .art.off :is(.up, .hang, .fl, .wave) { animation-play-state: paused; }
+  .art .swing { animation: art-sway 5s ease-in-out infinite; transform-origin: 372px 16px; }
+  .art .cable { animation: art-cable 10s ease-in-out infinite; transform-origin: 372px 16px; }
+  .art .hook { animation: art-hook 10s ease-in-out infinite; }
+  .art .boom { animation: art-boom 10s ease-in-out infinite; transform-origin: 690px 150px; }
+  .art .stick { animation: art-stick 10s ease-in-out infinite; transform-origin: 730px 118px; }
+  .art .arm { stroke: var(--accent); stroke-opacity: 0.85; }   /* the excavator arm is orange only while it moves */
+  .art.off :is(.up, .hang, .fl, .wave, .swing, .cable, .hook, .boom, .stick) { animation-play-state: paused; }
 }
 @keyframes art-up { to { stroke-dashoffset: -36; } }
 @keyframes art-hang { 0%, 100% { stroke-opacity: 0.2; } 9% { stroke-opacity: 1; } 26% { stroke-opacity: 0.2; } }
 @keyframes art-fill { 0% { fill-opacity: 0; } 9% { fill-opacity: 0.24; } 70% { fill-opacity: 0.24; } 86%, 100% { fill-opacity: 0; } }
 @keyframes art-wave { to { transform: translateX(36px); } }
+@keyframes art-sway { 0%, 100% { transform: rotate(-1.4deg); } 50% { transform: rotate(1.4deg); } }
+@keyframes art-cable { 0%, 98%, 100% { transform: scaleY(1); } 40%, 58% { transform: scaleY(1.36); } }
+@keyframes art-boom { 0%, 25%, 100% { transform: rotate(0); } 42%, 56% { transform: rotate(6deg); } 72% { transform: rotate(-5deg); } 88% { transform: rotate(0); } }
+@keyframes art-stick { 0%, 25%, 100% { transform: rotate(0); } 42% { transform: rotate(-6deg); } 58%, 72% { transform: rotate(16deg); } 90% { transform: rotate(0); } }
+@keyframes art-hook { 0%, 98%, 100% { transform: translateY(0); } 40%, 58% { transform: translateY(22px); } }
+
+/* pointer reactions on the drawings (a mouse, or a finger dragged across them; script.js, switched off for reduced motion) */
+.art svg { touch-action: pan-y; }
+.art .ov > * { transition: opacity 0.2s; }
+.art .ovl { stroke: var(--accent); stroke-opacity: 0.9; }
+.art .solidov { fill: var(--accent); stroke: none; }
+.art.aim-bld .fl { animation: none; transition: fill-opacity 0.2s; }
+.art.aim-crane :is(.swing, .cable, .hook) { animation: none; transform: none; }
+/* Services: a service name and its drawing light up together */
+.art.l-road .up { stroke-opacity: 1; }
+.art.l-bridge .hang { animation: none; stroke-opacity: 1; }
+.art.l-bld .fl { animation: none; fill-opacity: 0.24; }
+.art.l-canal .wave { stroke-opacity: 1; }
+.rows li h2 { text-decoration: underline 1.5px transparent; text-underline-offset: 6px; transition: text-decoration-color 0.2s; }
+.rows li.on h2 { text-decoration-color: var(--accent); }
+/* header logo: the orange arc lifts a little when the pointer is on the logo and name */
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .logo path:not(.n) { transition: transform 0.25s ease, filter 0.25s ease; }
+  .brand:hover .logo path:not(.n), .brand:focus-visible .logo path:not(.n) { transform: translateY(-9px); filter: brightness(1.12); }
+}
 
 /* phones: the links become a full-screen list behind a button */
 @media (max-width: 720px) {
