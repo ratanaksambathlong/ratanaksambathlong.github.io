@@ -284,12 +284,10 @@ body:not([data-bg="city"]) main { display: flex; flex-direction: column; padding
 .art.l-bridge .hang { animation: none; stroke-opacity: 1; }
 .art.l-bld .fl { animation: none; fill-opacity: 0.24; }
 .art.l-canal .wave { stroke-opacity: 1; }
-.rows li { position: relative; transition: background-color 0.2s; }
-.rows li::before { content: ""; position: absolute; left: -12px; top: 6px; bottom: 6px; width: 3px; background: var(--accent); opacity: 0; transition: opacity 0.2s; }
+.rows li { position: relative; }
+/* the marked service: just an orange line at the left of its row */
+.rows li::before { content: ""; position: absolute; left: -12px; top: 0; bottom: 0; width: 3px; background: var(--accent); opacity: 0; transition: opacity 0.2s; }
 .rows li.on::before { opacity: 1; }
-.rows li.on { background: color-mix(in srgb, var(--accent) 7%, transparent); }
-.rows li h2 { text-decoration: underline 1.5px transparent; text-underline-offset: 6px; transition: text-decoration-color 0.2s; }
-.rows li.on h2 { text-decoration-color: var(--accent); }
 /* header logo: the orange arc lifts a little when the pointer is on the logo and name */
 @media (prefers-reduced-motion: no-preference) and (hover: hover) {
   .logo path:not(.n) { transition: transform 0.25s ease, filter 0.25s ease; }
