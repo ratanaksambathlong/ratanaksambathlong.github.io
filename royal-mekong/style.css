@@ -217,18 +217,34 @@ body:not([data-bg="city"]) main { display: flex; flex-direction: column; padding
 /* a small line drawing fills the empty space at the foot of the text column */
 .art { margin-top: auto; padding-top: clamp(24px, 4vh, 48px); width: 100%; max-width: 56rem; }
 .art svg { display: block; width: 100%; height: auto; max-height: min(210px, 24vh); }
-.art path, .art rect, .art circle { fill: none; stroke: rgb(var(--ink-rgb)); stroke-opacity: 0.4; stroke-width: 1.2; stroke-linejoin: round; stroke-linecap: round; }
+.art path, .art rect, .art circle { fill: none; stroke: rgb(var(--ink-rgb)); stroke-opacity: 0.4; stroke-width: var(--sw, 1.2); stroke-linejoin: round; stroke-linecap: round; }
 .art .acc { stroke: var(--accent); stroke-opacity: 0.85; }
-.art .dash { stroke-dasharray: 4 5; }
+.art .dash { stroke-dasharray: 4 5; stroke-linecap: butt; }
 .art .bld { fill: var(--bg); }
 .art .solid { fill: var(--accent); stroke: none; }
 .art .hole { fill: var(--bg); stroke: none; }
 .art a { cursor: pointer; }
 .art .hit { fill: transparent; stroke: none; pointer-events: all; }
+/* floor bands: invisible until animated, so reduced motion keeps the still drawing */
+.art .fl { fill: var(--accent); fill-opacity: 0; stroke: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .art .ring { transform-box: fill-box; transform-origin: center; animation: art-ring 5s ease-out infinite; }
+  .art .ring { transform-box: fill-box; transform-origin: center; animation: art-ring 5s linear infinite; }
 }
-@keyframes art-ring { from { transform: scale(0.6); opacity: 0.55; } to { transform: scale(2.3); opacity: 0; } }
+/* same size and fade as the big pin's ring in script.js: radius 6 to 30, opacity 0.5 * (1 - phase)^1.5 (divided by the 0.85 stroke opacity) */
+@keyframes art-ring { 0% { transform: scale(0.6); opacity: 0.59; } 25% { transform: scale(1.2); opacity: 0.38; } 50% { transform: scale(1.8); opacity: 0.21; } 75% { transform: scale(2.4); opacity: 0.07; } 100% { transform: scale(3); opacity: 0; } }
+/* only the orange parts move; the grey outlines stay still. One 10 s loop for all (the pin pulse is 5 s, half of it);
+   the dashes and the wave travel the same distance per second (3.6 units). script.js locks them to the page clock. */
+@media (prefers-reduced-motion: no-preference) {
+  .art .up { animation: art-up 10s linear infinite; }
+  .art .hang { animation: art-hang 10s ease-in-out infinite backwards; animation-delay: var(--d, 0s); }
+  .art .fl { animation: art-fill 10s ease-in-out infinite; animation-delay: var(--d, 0s); }
+  .art .wave { animation: art-wave 10s linear infinite; }
+  .art.off :is(.up, .hang, .fl, .wave) { animation-play-state: paused; }
+}
+@keyframes art-up { to { stroke-dashoffset: -36; } }
+@keyframes art-hang { 0%, 100% { stroke-opacity: 0.2; } 9% { stroke-opacity: 1; } 26% { stroke-opacity: 0.2; } }
+@keyframes art-fill { 0% { fill-opacity: 0; } 9% { fill-opacity: 0.24; } 70% { fill-opacity: 0.24; } 86%, 100% { fill-opacity: 0; } }
+@keyframes art-wave { to { transform: translateX(36px); } }
 
 /* phones: the links become a full-screen list behind a button */
 @media (max-width: 720px) {
