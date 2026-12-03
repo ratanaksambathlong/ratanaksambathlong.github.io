@@ -627,33 +627,85 @@
     const ov = mk('g', { class: 'ov' }, svg);
 
     if (art.querySelector('.hang')) {
-      // Services: the pointer's height fills the building up to it; service names and drawings light up together
-      const floors = [...art.querySelectorAll('.fl')];
-      let floorsOn = false;
-      const floorsOff = () => { if (!floorsOn) return; floorsOn = false; art.classList.remove('aim-bld'); floors.forEach((f) => { f.style.fillOpacity = ''; }); lock(); };
+      // Services: each drawing is a group (.obj). Over one, the pointer makes it grow a little and turn orange, marks its
+      // service name, and shows a small reaction: the bridge deck gets a dot and its nearest hanger lights, the building
+      // fills up to the pointer's height, the canal ripples, the embankment shows a level line. A service name lights
+      // its drawing the same way (hover, or a tap on touch), and a tap on a drawing marks its service name.
+      const objs = {}; art.querySelectorAll('.obj').forEach((g) => { objs[g.dataset.k] = g; });
+      const floors = [...art.querySelectorAll('.fl')], hangs = [...art.querySelectorAll('.hang')];
       const items = [...document.querySelectorAll('.rows > li')], keys = ['road', 'bridge', 'bld', 'canal'];
+      const dot = mk('circle', { cx: 300, cy: 146, r: 3.2, class: 'solidov', opacity: 0 }, objs.bridge);
+      const lvl = mk('path', { d: 'M0 0', class: 'ovl dash', opacity: 0 }, objs.road);
+      const cw = mk('path', { d: 'M0 0', class: 'ovl', opacity: 0 }, art.querySelector('g[clip-path]'));
+      const on = { b: false, f: false, e: false }, cs = { on: false, px: 700, amp: 0, raf: 0 };
+      const canalFrame = (now) => {
+        cs.raf = requestAnimationFrame(canalFrame);
+        cs.amp += ((cs.on ? 1 : 0) - cs.amp) * 0.08;
+        const ph = (now / 1000 * 3.6) % 36;
+        let d = '';
+        for (let x = 632; x <= 768; x += 2) {
+          const dx = x - cs.px;
+          const y = 194 - 3 * Math.sin(2 * Math.PI * (x - 584 - ph) / 36) + cs.amp * 2.5 * Math.exp(-dx * dx / 700) * Math.sin(dx / 3 - now / 140);
+          d += `${x === 632 ? 'M' : 'L'}${x} ${y.toFixed(1)}`;
+        }
+        cw.setAttribute('d', d);
+        if (!cs.on && cs.amp < 0.02) { cancelAnimationFrame(cs.raf); cs.raf = 0; art.classList.remove('aim-canal'); cw.setAttribute('opacity', 0); lock(); }
+      };
+      const bridgeOff = () => { if (!on.b) return; on.b = false; art.classList.remove('aim-bridge'); hangs.forEach((h) => { h.style.strokeOpacity = ''; }); dot.setAttribute('opacity', 0); lock(); };
+      const floorsOff = () => { if (!on.f) return; on.f = false; art.classList.remove('aim-bld'); floors.forEach((f) => { f.style.fillOpacity = ''; }); lock(); };
+      const embOff = () => { on.e = false; lvl.setAttribute('opacity', 0); };
+      const allOff = () => { bridgeOff(); floorsOff(); embOff(); cs.on = false; };
+      let hotK = null, cur = null, last = 'mouse';
+      const hot = (k) => { if (k === hotK) return; hotK = k; keys.forEach((n) => objs[n].classList.toggle('hot', n === k)); };
       const mark = (k) => items.forEach((li, i) => li.classList.toggle('on', keys[i] === k));
-      const link = (k) => { keys.forEach((n) => art.classList.toggle('l-' + n, n === k)); mark(k); lock(); };
-      let cur = null, last = 'mouse';
+      const link = (k) => { cur = k; keys.forEach((n) => art.classList.toggle('l-' + n, n === k)); mark(k); hot(k); lock(); };
+      const zone = (p) => (p.x > 35 && p.x < 165 && p.y > 88 && p.y < 184 ? 'road' : p.x > 200 && p.x < 400 && p.y > 95 && p.y < 176 ? 'bridge'
+        : p.x > 430 && p.x < 550 && p.y > 40 && p.y < 190 ? 'bld' : p.x > 620 && p.x < 780 && p.y > 150 && p.y < 215 ? 'canal' : null);
       items.forEach((li, i) => {
         li.addEventListener('pointerdown', (e) => { last = e.pointerType; });
-        li.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') link(cur = keys[i]); });
-        li.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') link(cur = null); });
-        li.addEventListener('click', () => { if (last !== 'mouse') link(cur = cur === keys[i] ? null : keys[i]); });
+        li.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') link(keys[i]); });
+        li.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') link(null); });
+        li.addEventListener('click', () => { if (last !== 'mouse') link(cur === keys[i] ? null : keys[i]); });
       });
       watch((p) => {
-        if (p.x > 430 && p.x < 550 && p.y > 40 && p.y < 190) {
-          floorsOn = true; art.classList.add('aim-bld');
+        const z = zone(p);
+        if (z === 'bridge') {
+          on.b = true; art.classList.add('aim-bridge');
+          const bx = clamp(p.x, 212, 388), ni = Math.abs(bx - 260) < Math.abs(bx - 300) ? 0 : Math.abs(bx - 340) < Math.abs(bx - 300) ? 2 : 1;
+          dot.setAttribute('cx', bx.toFixed(1)); dot.setAttribute('opacity', 1);
+          hangs.forEach((h, i) => { h.style.strokeOpacity = i === ni ? 1 : 0.2; });
+        } else bridgeOff();
+        if (z === 'bld') {
+          on.f = true; art.classList.add('aim-bld');
           const n = clamp(Math.ceil((180 - p.y) / 24), 0, 5);
           floors.forEach((f, i) => { f.style.fillOpacity = i < n ? 0.24 : 0; });
         } else floorsOff();
-        mark(p.x > 35 && p.x < 165 && p.y > 88 ? 'road' : p.x > 200 && p.x < 400 && p.y > 95 ? 'bridge' : p.x > 430 && p.x < 550 && p.y > 40 ? 'bld' : p.x > 620 && p.x < 780 && p.y > 150 ? 'canal' : null);
-      }, () => { floorsOff(); if (!cur) mark(null); });
+        if (z === 'canal') {
+          cs.on = true; cs.px = clamp(p.x, 640, 760); art.classList.add('aim-canal'); cw.setAttribute('opacity', 1);
+          if (!cs.raf) cs.raf = requestAnimationFrame(canalFrame);
+        } else cs.on = false;
+        if (z === 'road') {
+          const y = clamp(p.y, 98, 176), xl = 50 + (180 - y) / 2, xr = 150 - (180 - y) / 2;
+          lvl.setAttribute('d', `M${xl.toFixed(1)} ${y.toFixed(1)}H${xr.toFixed(1)}M${xl.toFixed(1)} ${(y - 4).toFixed(1)}V${(y + 4).toFixed(1)}M${xr.toFixed(1)} ${(y - 4).toFixed(1)}V${(y + 4).toFixed(1)}`);
+          lvl.setAttribute('opacity', 1);
+        } else embOff();
+        if (!cur) { mark(z); hot(z); }
+      }, () => { allOff(); if (!cur) { mark(null); hot(null); } });
+      art.addEventListener('pointerup', (e) => {       // a tap on a drawing marks its service, and brings the text into view on a small screen
+        if (e.pointerType === 'mouse') return;
+        const p = pt(e), z = p && zone(p); if (!z) return;
+        link(cur === z ? null : z);
+        const li = items[keys.indexOf(z)], r = li.getBoundingClientRect();
+        if (cur && (r.top < 0 || r.bottom > innerHeight)) li.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
     }
 
     if (art.querySelector('.cable')) {
-      // About: the crane trolley slides to the pointer and the hook follows its height; over a building the nearest floor line lights
-      const hook = art.querySelector('.hook'), cable = art.querySelector('.cable');
+      // About: the crane trolley slides to the pointer and the hook follows its height. Each building and the excavator
+      // grows a little and turns orange under the pointer; over a building the nearest floor line lights with a level
+      // marker, and over the excavator its arm reaches for the pointer.
+      const hook = art.querySelector('.hook'), cable = art.querySelector('.cable'), boom = art.querySelector('.boom'), stick = art.querySelector('.stick');
+      const objs = {}; art.querySelectorAll('.obj').forEach((g) => { objs[g.dataset.k] = g; });
       const trolley = mk('rect', { x: 368, y: 13.5, width: 8, height: 5, class: 'solidov', opacity: 0 }, ov);
       const cr = { on: false, x: 372, y: 78, tx: 372, ty: 78, raf: 0, last: 0 };
       const craneFrame = (now) => {
@@ -669,24 +721,46 @@
           art.classList.remove('aim-crane'); lock();
         }
       };
-      const lnl = mk('path', { d: 'M0 0', class: 'ovl', opacity: 0 }, ov), tri = mk('path', { d: 'M0 0', class: 'solidov', opacity: 0 }, ov);
-      const tall = [180, 158, 136, 114, 92, 70], frame = [180, 158, 136, 114, 90, 70, 50];
+      const lnl = mk('path', { d: 'M0 0', class: 'ovl', opacity: 0 }, objs.tall), tri = mk('path', { d: 'M0 0', class: 'solidov', opacity: 0 }, objs.tall);
+      const lines = { tall: [[180, 158, 136, 114, 92, 70], 40, 110], frame: [[180, 158, 136, 114, 90, 70, 50], 150, 270], small1: [[180, 150, 120], 430, 520], small2: [[180, 148, 122, 96], 545, 610] };
       const lvOff = () => { lnl.setAttribute('opacity', 0); tri.setAttribute('opacity', 0); };
+      const zone = (p) => (p.x > 30 && p.x < 120 && p.y > 55 && p.y < 186 ? 'tall' : p.x > 140 && p.x < 280 && p.y > 38 && p.y < 186 ? 'frame'
+        : p.x > 420 && p.x < 530 && p.y > 105 && p.y < 186 ? 'small1' : p.x > 535 && p.x < 620 && p.y > 85 && p.y < 186 ? 'small2'
+        : p.x > 640 && p.x < 790 && p.y > 80 && p.y < 186 ? 'exc' : null);
+      let hotK = null, digT = 0;
+      const hot = (k) => { if (k === hotK) return; hotK = k; Object.keys(objs).forEach((n) => objs[n].classList.toggle('hot', n === k)); };
+      // the excavator arm: two links, the boom from its pivot to the elbow and the stick from the elbow to the pointer
+      const BX = 690, BY = 150, L1 = 51.2, L2 = 35.6, R1 = Math.atan2(-32, 40), R2 = Math.atan2(28, 22), deg = 180 / Math.PI;
+      const digTo = (p) => {
+        let dx = p.x - BX, dy = Math.min(p.y, 168) - BY; const d = Math.hypot(dx, dy) || 1, dd = clamp(d, 18, L1 + L2 - 1);
+        dx *= dd / d; dy *= dd / d;
+        const phi = Math.atan2(dy, dx), al = Math.acos(clamp((L1 * L1 + dd * dd - L2 * L2) / (2 * L1 * dd), -1, 1)), t1 = phi - al;
+        const t2 = Math.atan2(BY + dy - (BY + L1 * Math.sin(t1)), BX + dx - (BX + L1 * Math.cos(t1)));
+        boom.style.transform = `rotate(${((t1 - R1) * deg).toFixed(1)}deg)`;
+        stick.style.transform = `rotate(${(((t2 - t1) - (R2 - R1)) * deg).toFixed(1)}deg)`;
+      };
+      const digOff = () => {
+        if (!art.classList.contains('aim-dig')) return;
+        boom.style.transform = ''; stick.style.transform = '';
+        clearTimeout(digT); digT = setTimeout(() => { art.classList.remove('aim-dig'); lock(); }, 200);
+      };
+      const allOff = () => { cr.on = false; cr.tx = 372; cr.ty = 78; lvOff(); hot(null); digOff(); };
       watch((p) => {
         if (p.x > 290 && p.x < 420 && p.y > 0 && p.y < 182) {
           cr.on = true; cr.tx = clamp(p.x, 312, 402); cr.ty = clamp(p.y - 4, 40, 172);
           art.classList.add('aim-crane'); trolley.setAttribute('opacity', 1);
           if (!cr.raf) { cr.last = 0; cr.raf = requestAnimationFrame(craneFrame); }
         } else { cr.on = false; cr.tx = 372; cr.ty = 78; }
-        let lines = null, x1 = 0, x2 = 0;
-        if (p.x > 30 && p.x < 120 && p.y > 55 && p.y < 186) { lines = tall; x1 = 40; x2 = 110; }
-        else if (p.x > 140 && p.x < 280 && p.y > 38 && p.y < 186) { lines = frame; x1 = 150; x2 = 270; }
-        if (lines) {
-          const y = lines.reduce((a, b) => (Math.abs(b - p.y) < Math.abs(a - p.y) ? b : a));
+        const z = zone(p); hot(z);
+        if (z && z !== 'exc') {
+          const [ys, x1, x2] = lines[z];
+          const y = ys.reduce((a, b) => (Math.abs(b - p.y) < Math.abs(a - p.y) ? b : a));
+          if (lnl.parentNode !== objs[z]) { objs[z].appendChild(lnl); objs[z].appendChild(tri); }
           lnl.setAttribute('d', `M${x1} ${y}H${x2}`); lnl.setAttribute('opacity', 1);
           tri.setAttribute('d', `M${x2 + 3} ${y}l7 -4v8z`); tri.setAttribute('opacity', 1);
         } else lvOff();
-      }, () => { cr.on = false; cr.tx = 372; cr.ty = 78; lvOff(); });
+        if (z === 'exc') { clearTimeout(digT); art.classList.add('aim-dig'); digTo(p); } else digOff();
+      }, allOff);
     }
   }
   if (!('IntersectionObserver' in window)) return;
