@@ -266,11 +266,21 @@ body:not([data-bg="city"]) main { display: flex; flex-direction: column; padding
 .art .solidov { fill: var(--accent); stroke: none; }
 .art.aim-bld .fl { animation: none; transition: fill-opacity 0.2s; }
 .art.aim-crane :is(.swing, .cable, .hook) { animation: none; transform: none; }
-/* Services: a service name and its drawing light up together */
+.art.aim-dig :is(.boom, .stick) { animation: none; transition: transform 0.15s ease-out; }
+/* Services: each drawing is a group. Under the pointer it grows a little and turns orange, and its service name is marked */
+.art .obj { transition: transform 0.25s ease; transform-box: fill-box; transform-origin: 50% 100%; }
+.art .obj.hot { transform: scale(1.06); }
+.art .obj.hot > :is(path, rect):not(.acc):not(.fl) { stroke: var(--accent); stroke-opacity: 0.85; }
+.art.aim-bridge .hang { animation: none; }
+.art.aim-canal .wave { animation: none; opacity: 0; }
 .art.l-road .up { stroke-opacity: 1; }
 .art.l-bridge .hang { animation: none; stroke-opacity: 1; }
 .art.l-bld .fl { animation: none; fill-opacity: 0.24; }
 .art.l-canal .wave { stroke-opacity: 1; }
+.rows li { position: relative; transition: background-color 0.2s; }
+.rows li::before { content: ""; position: absolute; left: -12px; top: 6px; bottom: 6px; width: 3px; background: var(--accent); opacity: 0; transition: opacity 0.2s; }
+.rows li.on::before { opacity: 1; }
+.rows li.on { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .rows li h2 { text-decoration: underline 1.5px transparent; text-underline-offset: 6px; transition: text-decoration-color 0.2s; }
 .rows li.on h2 { text-decoration-color: var(--accent); }
 /* header logo: the orange arc lifts a little when the pointer is on the logo and name */
