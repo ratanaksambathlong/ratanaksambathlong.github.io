@@ -124,13 +124,41 @@
     const lg = el('g', { class: 'acc' }, L.mid);
     for (const c of cells) {
       if (c.lot) {
-        el('path', { d: site(c), 'stroke-opacity': 0.35, 'stroke-dasharray': '3 4' }, lg);
+        c.sn = el('path', { d: site(c), 'stroke-opacity': 0.35, 'stroke-dasharray': '3 4' }, lg);
         c.h = 48 * S; c.g = 0; c.th = 0; c.hk = 20 * S; c.ph = hash(c.i, c.j, 5) * 6.28; c.n = el('path', { d: crane(c, c.h), 'stroke-opacity': 0.6 }, lg);
       }
       else { c.cur = c.h = c.b; c.g = 0; c.n = el('path', { d: faces(c, c.b), class: 'bld', 'stroke-opacity': 0.26 }, bg); }
     }
 
+    // Tap or click an empty lot: a building rises there floor by floor in orange, then settles to the normal line colour
+    // and behaves like the others. A second tap on it takes it away and the lot is empty again.
+    const FH = 7 * S, RISE = 2800;
+    const stack = (c, h) => {
+      let d = faces(c, h);
+      const x0 = c.i + M, x1 = c.i + 1 - M, y0 = c.j + M, y1 = c.j + 1 - M;
+      for (let z = FH; z < h - 0.5; z += FH) d += `M${pt(x1, y0, z)}L${pt(x1, y1, z)}L${pt(x0, y1, z)}`;
+      return d;
+    };
+    const mount = c => {                                              // put the new building in its place in the back-to-front order
+      const nxt = cells.find(o => (o.bn || (!o.lot && o.n)) && (o.i + o.j) > (c.i + c.j));
+      c.bn = el('path', { d: 'M0 0', class: 'bld lit grown', 'stroke-opacity': 0.85 }, null);
+      bg.insertBefore(c.bn, nxt ? (nxt.bn || nxt.n) : null);
+    };
+    const tap = (px, py, t) => {
+      const a = (px - ox) / (TW / 2), b = (py - oy) / (TH / 2), cx = Math.floor((a + b) / 2), cy = Math.floor((b - a) / 2);
+      const c = cells.find(o => o.lot && o.i === cx && o.j === cy);
+      if (!c) return false;
+      if (c.mode) {                                                   // clear it
+        c.mode = 0; c.bn.remove(); c.bn = null; c.sn.style.visibility = ''; c.n.style.visibility = '';
+        return true;
+      }
+      c.mode = 1; c.t0 = t; c.nf = 3 + Math.floor(hash(c.i, c.j, 9) * 5); c.bh = c.nf * FH; c.bc = 0; c.bg = 0;
+      c.sn.style.visibility = 'hidden'; mount(c);
+      return true;
+    };
+
     return {
+      tap,
       spotR: TW * 3.4,
       idle: t => { const q = P(6 * Math.sin(t * 0.00035), -2 + 5 * Math.sin(t * 0.0005 + 1.3), 0); return q; },
       update(sx, sy, t, dt, on) {
@@ -138,6 +166,27 @@
         const k = 1 - Math.pow(0.92, dt / 16.7);
         for (const c of cells) {
           const g = on ? Math.exp(-((c.i + 0.5 - px) ** 2 + (c.j + 0.5 - py) ** 2) / 9) : 0;
+          if (c.mode) {
+            if (c.mode === 1) {
+              if (c.t0 === null) c.t0 = t;
+              const p = Math.min(1, (t - c.t0) / RISE), f = p * c.nf, fl = Math.floor(f), fr = f - fl;
+              c.bc = Math.min(c.bh, (fl + fr * fr * (3 - 2 * fr)) * FH);          // each floor eases up, one after the other
+              c.n.style.visibility = p > 0.5 ? 'hidden' : '';                    // the crane steps aside while it is built
+              c.bn.setAttribute('d', stack(c, c.bc));
+              if (p >= 1) {
+                c.mode = 2; c.cur = c.h2 = c.bh; c.g2 = 0; c.n.style.visibility = 'hidden';
+                c.bn.setAttribute('d', faces(c, c.bh)); c.bn.classList.remove('lit'); c.bn.setAttribute('stroke-opacity', 0.26);
+              }
+              continue;
+            }
+            const tgt = c.bh + 60 * S * g;
+            c.cur += reduce ? tgt - c.cur : (tgt - c.cur) * k;
+            if (Math.abs(c.cur - c.h2) > 0.1) { c.h2 = c.cur; c.bn.setAttribute('d', faces(c, c.cur)); }
+            if (Math.abs(g - c.g2) > 0.02 || (g === 0 && c.g2 !== 0)) {
+              c.g2 = g; c.bn.setAttribute('stroke-opacity', Math.min(1, (0.26 + 0.55 * g) * (g > 0.35 ? 1.15 : 1))); c.bn.classList.toggle('lit', g > 0.35);
+            }
+            continue;
+          }
           if (c.lot) {
             const h = (48 + 16 * g) * S;
             // the jib turns slowly toward the pointer when it is near, with a faint sway of its own; the hook bobs
@@ -258,7 +307,7 @@
         if (!skip) bl.push({ bx: x0 + p * pw + m, by: ya + q * ph + m * 0.6 + jy, bw: pw - 2 * m - jw, bh: ph - 2 * m - jh });
       }
     }
-    let hatch = null, pin = null;
+    let hatch = null, pin = null, hatchLines = null, plotFx = null;
     if (o.hatch && bl.length > 3) hatch = bl[Math.floor(bl.length / 2)];
     if (o.pin) {
       const tx = xs[0] + 130 < W ? xs[0] + 70 : xs[0] - 70, ty = y1 + 60;      // just off the crossroads, the focal point of the drawing
@@ -308,7 +357,12 @@
         if (xb > hatch.bx + hatch.bw) { yb += xb - (hatch.bx + hatch.bw); xb = hatch.bx + hatch.bw; }
         if (xa < xb) d += seg(xa, ya, xb, yb);
       }
-      el('path', { d, class: 'acc', 'stroke-opacity': 0.45 }, L.mid);
+      hatchLines = el('path', { d, class: 'acc hatchln', 'stroke-opacity': 0.45 }, L.mid);
+      // the pointer over the plot: a thin orange outline and a very light tint (drawn under the hatch)
+      plotFx = el('g', { class: 'plotfx' }, L.mid);
+      plotFx.appendChild(el('rect', { x: r1(hatch.bx), y: r1(hatch.by), width: r1(hatch.bw), height: r1(hatch.bh), fill: 'var(--accent)', 'fill-opacity': 0.1, stroke: 'none' }, null));
+      plotFx.appendChild(el('rect', { x: r1(hatch.bx), y: r1(hatch.by), width: r1(hatch.bw), height: r1(hatch.bh), class: 'acc', 'stroke-width': 1.2, 'stroke-opacity': 0.8 }, null));
+      L.mid.insertBefore(plotFx, hatchLines);
     }
     // a few cars
     const cars = [];
@@ -326,7 +380,7 @@
     };
     cars.forEach(place);
     // head office pin with a slow pulse (drawn larger on big screens)
-    let rings = null;
+    let rings = null, plotOn = false;
     if (pin) {
       const ps = Math.max(1.15, Math.min(2.4, W / 800));
       const cm = pin.bx + pin.bw / 2, cy = pin.by + pin.bh / 2;
@@ -359,6 +413,10 @@
       ring: t => { if (rings && !reduce) setRing(t); },   // called every frame, so the pulse is as smooth as the CSS ones
       update(sx, sy, t, dt) {
         if (!reduce) for (const c of cars) { c.p = (c.p + c.v * dt + 1) % 1; place(c); }
+        if (plotFx) {
+          const on = ptr.on && ptr.x > hatch.bx - 6 && ptr.x < hatch.bx + hatch.bw + 6 && ptr.y > hatch.by - 6 && ptr.y < hatch.by + hatch.bh + 6;
+          if (on !== plotOn) { plotOn = on; plotFx.classList.toggle('on', on); hatchLines.classList.toggle('on', on); }
+        }
       }
     };
   }
@@ -433,6 +491,15 @@
     window.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') ptr.on = false; });
     window.addEventListener('pointercancel', () => { ptr.on = false; });
     document.addEventListener('mouseleave', () => { ptr.on = false; });
+  }
+
+  // Home: a tap or click on an empty lot grows a building there (not over the text, the header or any link or button)
+  if (!reduce && kind === 'city') {
+    document.addEventListener('click', e => {
+      if (!scene || !scene.tap || e.target.closest('a, button, input, select, textarea, label, header, h1, p')) return;
+      if (String(window.getSelection && window.getSelection()).length) return;
+      scene.tap(e.clientX, e.clientY, null);
+    });
   }
 
   const moveSpot = (x, y) => {
@@ -761,6 +828,14 @@
         } else lvOff();
         if (z === 'exc') { clearTimeout(digT); art.classList.add('aim-dig'); digTo(p); } else digOff();
       }, allOff);
+    }
+    if (art.querySelector('.pin')) {
+      // Contact: over the site plot it grows a little and turns orange, and four survey pegs pop up in turn at the corners of the dashed boundary. The pin pulse is untouched.
+      const plot = art.querySelector('.obj[data-k="plot"]');
+      [[540, 80], [700, 80], [740, 160], [540, 160]].forEach((c, i) => {
+        mk('path', { d: `M${c[0] - 4} ${c[1] + 5}L${c[0]} ${c[1] - 4}L${c[0] + 4} ${c[1] + 5}Z`, class: 'peg solidov', style: `--pd:${i * 90}ms` }, plot);
+      });
+      watch((p) => plot.classList.toggle('hot', p.x > 505 && p.x < 775 && p.y > 48 && p.y < 192), () => plot.classList.remove('hot'));
     }
   }
   if (!('IntersectionObserver' in window)) return;

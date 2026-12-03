@@ -60,6 +60,11 @@ body {
 #bg a { pointer-events: auto; cursor: pointer; }
 #bg .hit { fill: transparent; stroke: none; pointer-events: all; }
 #bg .ring { stroke-width: 1.6; }
+#bg .grown { transition: stroke 0.9s ease, stroke-opacity 0.9s ease; }
+#bg .plotfx { opacity: 0; transition: opacity 0.3s ease; }
+#bg .plotfx.on { opacity: 1; }
+#bg .hatchln { transition: stroke-opacity 0.3s ease; }
+#bg .hatchln.on { stroke-opacity: 0.8; }
 #bg .beam { display: none; }   /* car lights: dark mode only */
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #bg .beam { display: inline; } }
 :root[data-theme="dark"] #bg .beam { display: inline; }
@@ -266,6 +271,8 @@ body:not([data-bg="city"]) main { display: flex; flex-direction: column; padding
 .art .solidov { fill: var(--accent); stroke: none; }
 .art.aim-bld .fl { animation: none; transition: fill-opacity 0.2s; }
 .art.aim-crane :is(.swing, .cable, .hook) { animation: none; transform: none; }
+.art .peg { opacity: 0; transform: scale(0.4); transform-box: fill-box; transform-origin: center bottom; transition: opacity 0.2s, transform 0.2s; }
+.art .obj.hot .peg { opacity: 1; transform: scale(1); transition: opacity 0.25s var(--pd, 0ms), transform 0.25s var(--pd, 0ms); }
 .art.aim-dig :is(.boom, .stick) { animation: none; transition: transform 0.15s ease-out; }
 /* Services: each drawing is a group. Under the pointer it grows a little and turns orange, and its service name is marked */
 .art .obj { transition: transform 0.25s ease; transform-box: fill-box; transform-origin: 50% 100%; }
