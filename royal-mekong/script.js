@@ -339,15 +339,16 @@
       const left = cm > W - 130 * ps;
       // an invisible box over the pin and its label makes the whole thing easy to click
       el('rect', { x: r1(left ? cm - 90 : cm - 14), y: r1(cy - 34), width: 104, height: 52, class: 'hit' }, m);
-      rings = [el('circle', { cx: r1(cm), cy: r1(cy), class: 'acc ring' }, m)];
       el('path', { d: `M${r1(cm)} ${r1(cy - 2)}L${r1(cm - 4.9)} ${r1(cy - 11.5)}A5.5 5.5 0 1 1 ${r1(cm + 4.9)} ${r1(cy - 11.5)}Z`, class: 'solid' }, m);
       el('circle', { cx: r1(cm), cy: r1(cy - 14), r: 2, class: 'hole' }, m);
       const t = el('text', { x: r1(left ? cm - 12 : cm + 12), y: r1(cy - 14), 'text-anchor': left ? 'end' : 'start', 'dominant-baseline': 'central', 'fill-opacity': 0.85, class: 'lbl' }, m);
       t.textContent = 'Head office';
+      // the ring is drawn last so the label's halo does not cut into the pulse
+      rings = [el('circle', { cx: r1(cm), cy: r1(cy), class: 'acc ring' }, m)];
       // one slow, soft ring (about 5 seconds a cycle); with reduced motion it stands still
       var setRing = t => {
         const ph = reduce ? 0.45 : (t * 0.0002) % 1;
-        rings[0].setAttribute('r', r1(6 + 24 * ph));
+        rings[0].setAttribute('r', (6 + 24 * ph).toFixed(2));   // two decimals: no visible steps at 60 fps
         rings[0].setAttribute('stroke-opacity', r1(0.5 * Math.pow(1 - ph, 1.5) * 100) / 100);
       };
       setRing(0);
@@ -355,9 +356,9 @@
     return {
       spotR: Math.min(250, (W - VX) * 0.45),
       idle: t => [(VX + W) / 2 + (W - VX) * 0.3 * Math.sin(t * 0.00035), H / 2 + H * 0.2 * Math.sin(t * 0.0005 + 1)],
+      ring: t => { if (rings && !reduce) setRing(t); },   // called every frame, so the pulse is as smooth as the CSS ones
       update(sx, sy, t, dt) {
         if (!reduce) for (const c of cars) { c.p = (c.p + c.v * dt + 1) % 1; place(c); }
-        if (rings && !reduce) setRing(t);
       }
     };
   }
@@ -511,20 +512,65 @@
   });
   if (reduce) return;
 
-  let last = 0;
+  // Runs at the display's own refresh rate (60, 90, 120, 144 Hz and so on). Movement uses the real time
+  // between frames, so it is equally fast at any rate. If a slow device starts missing frames, it draws every
+  // second frame instead (and tries full rate again later), which looks steadier than stuttering.
+  let last = 0, prev = 0, count = 0, late = 0, skip = 1, parity = 0, retryAt = 0, wait = 8000, refresh = 1000 / 60;
+  const gaps = [];
   function frame(now) {
     requestAnimationFrame(frame);
+    const iv = now - prev; prev = now;
+    if (iv > 0 && iv < 100) {
+      if (gaps.length < 40) {
+        gaps.push(iv);
+        if (gaps.length === 40) refresh = Math.max(6, gaps.slice().sort((a, b) => a - b)[10]);   // typical gap = the refresh interval
+      } else {
+        count++; if (iv > refresh * 1.6) late++;
+        if (count === 90) {
+          if (skip === 1 && late > 25) { skip = 2; retryAt = now + wait; }
+          else if (skip === 2 && now >= retryAt) { skip = 1; wait = Math.min(wait * 2, 120000); }
+          count = 0; late = 0;
+        }
+      }
+    }
     if (!scene) return;
-    const idle = now - lastInput;
-    // about 30 fps is plenty; after a minute untouched, 15 to save battery
-    if (now - last < (idle > 60000 ? 66 : 33)) return;
-    const dt = Math.min(100, now - last || 33);
+    if (scene.ring) scene.ring(now);
+    if (skip === 2 && (parity ^= 1)) return;
+    // after a minute untouched, about 30 fps is enough and saves battery
+    if (now - last < (now - lastInput > 60000 ? 30 : 0)) return;
+    const dt = Math.min(100, now - last || 16.7);
     last = now;
     const [tx, ty] = ptr.on ? [ptr.x, ptr.y] : scene.idle(now);
-    const k = Math.min(1, 0.15 * dt / 33);
+    const k = 1 - Math.pow(0.85, dt / 33);
     sx += (tx - sx) * k; sy += (ty - sy) * k;
     moveSpot(sx, sy);
     scene.update(sx, sy, now, dt, true);
   }
   requestAnimationFrame(frame);
+})();
+
+// small line drawings at the foot of the text column: every animation runs on the page clock (same start,
+// same 10 s loop, the pin pulse is half of it), and stops while the drawing is off screen or the tab is hidden
+(() => {
+  const art = document.querySelector('.art');
+  if (!art) return;
+  // keep the lines about 1 screen pixel wide whatever size the drawing is shown at (small phones, large screens)
+  const svg = art.querySelector('svg'), vb = svg.viewBox.baseVal;
+  const fit = () => {
+    const r = svg.getBoundingClientRect(), scale = Math.min(r.width / vb.width, r.height / vb.height);
+    if (scale > 0) art.style.setProperty('--sw', Math.min(3, Math.max(1.2, 1.1 / scale)).toFixed(2));
+  };
+  fit();
+  if ('ResizeObserver' in window) new ResizeObserver(fit).observe(svg); else window.addEventListener('resize', fit);
+  const lock = () => document.getAnimations().forEach((a) => { if (/^art-/.test(a.animationName || '')) a.startTime = 0; });
+  lock();
+  if (!('IntersectionObserver' in window)) return;
+  let seen = true;
+  const apply = () => {
+    const off = !seen || document.hidden;
+    art.classList.toggle('off', off);
+    if (!off) lock();      // after a pause, line up with the page clock again
+  };
+  new IntersectionObserver((e) => { seen = e[e.length - 1].isIntersecting; apply(); }).observe(art);
+  document.addEventListener('visibilitychange', apply);
 })();
