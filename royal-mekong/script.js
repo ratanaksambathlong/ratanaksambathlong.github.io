@@ -1,7 +1,7 @@
 (() => {
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.getElementById('bg');
-  const kind = document.body.dataset.bg;       // city | blueprint | siteplan | location
+  const kind = document.body.dataset.bg;       // city | blueprint | zones | location | worksite
   // still drawing for reduced motion, and for phones in data-saver mode
   const saveData = !!(navigator.connection && navigator.connection.saveData);
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches || saveData;
@@ -31,6 +31,89 @@
   const aim = (g, x, y, deg, hidden) => {
     g.setAttribute('transform', `translate(${r1(x)} ${r1(y)}) rotate(${deg})`);
     g.style.visibility = hidden ? 'hidden' : '';
+  };
+
+  // Smooth motion for anything that follows the pointer or hands back to its idle loop: the speed builds up and dies
+  // down (no jumps or snaps), is capped, and never overshoots. o[k] is the value, tg where it should go, h the time in ms.
+  const glide = (o, k, tg, h, vmax, acc, gain) => {
+    const vk = '_v' + k;
+    for (let r = h; r > 0; r -= 25) {
+      const st = Math.min(r, 25), d = tg - o[k], a = Math.abs(d);
+      const vd = Math.sign(d) * Math.min(vmax, gain * a, Math.sqrt(2 * acc * a) * 0.9), v = o[vk] || 0;
+      o[vk] = v + Math.max(-acc * st, Math.min(acc * st, vd - v));
+      o[k] += o[vk] * st;
+    }
+  };
+
+  // ---- traffic (Home, Services, Contact) ----
+  // A car follows a route (a smooth line it drives along, round the roundabout where there is one) and never
+  // disappears. It keeps its distance: behind another car on the same line it slows down; where two roads cross,
+  // the car with the lower number goes first and the other waits a moment. Cars only reappear at the edge of the screen.
+  const route = (pts, soft) => {
+    if (soft) {                                                   // round the corners: each point moves to the average of its neighbours
+      pts = pts.map((p, i) => {
+        const w = Math.min(soft, i, pts.length - 1 - i);
+        let sx = 0, sy = 0;
+        for (let j = i - w; j <= i + w; j++) { sx += pts[j][0]; sy += pts[j][1]; }
+        return [sx / (2 * w + 1), sy / (2 * w + 1)];
+      });
+    }
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const len = cum[cum.length - 1];
+    return {
+      len,
+      at(s) {
+        s = Math.min(Math.max(s, 0), len - 1e-6);
+        let a = 0, b = cum.length - 1;
+        while (b - a > 1) { const m = (a + b) >> 1; if (cum[m] <= s) a = m; else b = m; }
+        const f = (s - cum[a]) / ((cum[b] - cum[a]) || 1), p = pts[a], q = pts[b];
+        return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, Math.atan2(q[1] - p[1], q[0] - p[0])];
+      }
+    };
+  };
+  // points every 2 px along a straight line or an arc (the angle goes down: round the roundabout the way the traffic drives)
+  const dots = (out, x0, y0, x1, y1) => { const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 2)); for (let i = 0; i <= n; i++) out.push([x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n]); };
+  const arcDots = (out, cx, cy, rad, a0, a1) => { const n = Math.max(2, Math.ceil(rad * Math.abs(a1 - a0) / 2)); for (let i = 1; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; out.push([cx + rad * Math.cos(a), cy + rad * Math.sin(a)]); } };
+  // cars: { rt, s, v0, v, id, n, b }. o: { stop, slow, half } in px. place(c, x, y, rad) draws one.
+  const drive = (cars, dt, o, place) => {
+    while (dt > 0) {
+      const h = Math.min(dt, 33); dt -= h;
+      for (const c of cars) { const q = c.rt.at(c.s); c.x = q[0]; c.y = q[1]; c.a = q[2]; c.cx = Math.cos(q[2]); c.cy = Math.sin(q[2]); }
+      for (const c of cars) {
+        let tgt = c.v0;
+        for (const d of cars) {
+          if (d === c) continue;
+          const dx = d.x - c.x, dy = d.y - c.y;
+          if (c.cx * d.cx + c.cy * d.cy > o.same) {                               // roughly the same direction: wait for the car in front
+            const along = dx * c.cx + dy * c.cy, side = Math.abs(dx * c.cy - dy * c.cx);
+            if (along > 0 && along <= o.slow && side <= o.half) tgt = Math.min(tgt, c.v0 * Math.min(1, Math.max(0, (along - o.stop) / (o.slow - o.stop))));
+          } else if (d.id < c.id && !(c.free > 0)) {                              // crossing: the lower number goes first. Look 1.5 s ahead for a meeting.
+            for (let t = 0; t <= 1500; t += 250) {
+              const ex = dx + (d.cx * d.v0 - c.cx * c.v0) * t, ey = dy + (d.cy * d.v0 - c.cy * c.v0) * t;
+              if (ex * ex + ey * ey < o.clear * o.clear) { tgt = Math.min(tgt, c.v0 * Math.min(1, Math.max(0, (t - 500) / 1000))); break; }
+            }
+          }
+        }
+        c.v += Math.max(-0.0004 * h, Math.min(0.0001 * h, tgt - c.v));
+        c.wait = c.v < c.v0 * 0.1 ? c.wait + h : 0;
+        if (c.wait > 8000) { c.free = 60; c.wait = 0; }                              // never stuck for good
+        if (c.free > 0) c.free = Math.max(0, c.free - c.v * h);
+        c.s += c.v * h;
+        if (c.s >= c.rt.len) c.s -= c.rt.len;
+      }
+    }
+    for (const c of cars) { const q = c.rt.at(c.s); place(c, q[0], q[1], q[2]); }
+  };
+  // starting places: no two cars closer than 'gap' (checked along the roads where they are drawn)
+  const spread = (cars, gap, r) => {
+    for (const c of cars) {
+      for (let tries = 0; tries < 60; tries++) {
+        c.s = r() * c.rt.len;
+        const q = c.rt.at(c.s); c.x = q[0]; c.y = q[1];
+        if (cars.every(d => d === c || d.x === undefined || Math.hypot(d.x - c.x, d.y - c.y) > gap)) break;
+      }
+    }
   };
 
   let W = 0, H = 0, VX = 0, scene = null, spot = null;
@@ -86,19 +169,25 @@
     };
     const roadsOn = [];
     for (let s = Math.ceil(-K / R) * R; s <= K; s += R) for (const ax of [0, 1]) { const q = range(ax, s); if (q) roadsOn.push(q); }
-    const cars = [];
+    const cars = [], U = Math.max(1, S), unit = Math.hypot(TW / 2, TH / 2);
     for (let k = 0; k < Math.min(6, roadsOn.length); k++) {
-      const q = roadsOn.splice(Math.floor(r() * roadsOn.length), 1)[0], dir = r() < 0.5 ? 1 : -1;
-      cars.push({ ...q, lane: dir > 0 ? 0.32 : 0.68, p: q.lo + r() * (q.hi - q.lo), v: dir * (0.012 + r() * 0.015) / 16.7,
-        n: el('circle', { r: 1.6 * Math.max(1, S), 'fill-opacity': 0.6, class: 'solid-ink' }, L.mid), b: lights(L, 13 * Math.max(1, S), 3.5 * Math.max(1, S), 0) });
+      const q = roadsOn.splice(Math.floor(r() * roadsOn.length), 1)[0], dir = r() < 0.5 ? 1 : -1, lane = dir > 0 ? 0.32 : 0.68;
+      const v = (0.012 + r() * 0.015) / 16.7, p0 = q.lo + r() * (q.hi - q.lo);
+      // the road is driven from one end to the other, a little beyond the screen, so cars appear and leave out of sight
+      const a = q.lo - 1, b = q.hi + 1, ends = dir > 0 ? [a, b] : [b, a];
+      const at = p => q.ax ? P(q.strip + lane, p, 0) : P(p, q.strip + lane, 0);
+      const pts = []; dots(pts, ...at(ends[0]), ...at(ends[1]));
+      const v0 = v * unit;                                     // px per millisecond
+      cars.push({ id: k, rt: route(pts), s: Math.abs(p0 - ends[0]) * unit, v0, v: v0, free: 0, wait: 0,
+        n: el('circle', { r: 1.6 * U, 'fill-opacity': 0.6, class: 'solid-ink' }, L.mid), b: lights(L, 13 * U, 3.5 * U, 0) });
     }
-    const place = c => {
-      const q = c.ax ? P(c.strip + c.lane, c.p, 0) : P(c.p, c.strip + c.lane, 0);
-      c.n.setAttribute('cx', r1(q[0])); c.n.setAttribute('cy', r1(q[1] - 1));
-      // the beam points the way the car drives (along the isometric road)
-      aim(c.b, q[0], q[1] - 1, Math.atan2(TH / 2, c.ax ? -TW / 2 : TW / 2) * 180 / Math.PI + (c.v < 0 ? 180 : 0));
+    const place = (c, x, y, a) => {
+      c.n.setAttribute('cx', r1(x)); c.n.setAttribute('cy', r1(y - 1));
+      aim(c.b, x, y - 1, a * 180 / Math.PI);                 // the beam points the way the car drives
     };
-    cars.forEach(place);
+    const gap = { stop: 9 * U, slow: 26 * U, half: 0.22 * TH, same: 0.8, clear: 8 * U };
+    spread(cars, 16 * U, r);
+    drive(cars, 0, gap, place);
 
     const faces = (c, h) => {
       const x0 = c.i + M, x1 = c.i + 1 - M, y0 = c.j + M, y1 = c.j + 1 - M;
@@ -125,7 +214,7 @@
     for (const c of cells) {
       if (c.lot) {
         c.sn = el('path', { d: site(c), 'stroke-opacity': 0.35, 'stroke-dasharray': '3 4' }, lg);
-        c.h = 48 * S; c.g = 0; c.th = 0; c.hk = 20 * S; c.ph = hash(c.i, c.j, 5) * 6.28; c.n = el('path', { d: crane(c, c.h), 'stroke-opacity': 0.6 }, lg);
+        c.h = 48 * S; c.g = 0; c.th = 0; c.thd = 0; c.hk = 20 * S; c.ph = hash(c.i, c.j, 5) * 6.28; c.n = el('path', { d: crane(c, c.h), 'stroke-opacity': 0.6 }, lg);
       }
       else { c.cur = c.h = c.b; c.g = 0; c.n = el('path', { d: faces(c, c.b), class: 'bld', 'stroke-opacity': 0.26 }, bg); }
     }
@@ -196,9 +285,10 @@
               const ex = px - cx, ey = py - cy, w = Math.exp(-(ex * ex + ey * ey) / 30);
               if (w > 0.05) { const df = Math.atan2(Math.sin(Math.atan2(ey, ex) - sway), Math.cos(Math.atan2(ey, ex) - sway)); tgt = sway + df * w * 0.8; }
             }
-            const th = reduce ? tgt : c.th + (tgt - c.th) * (1 - Math.pow(0.96, dt / 16.7));
+            if (reduce) c.th = tgt; else glide(c, 'th', tgt, dt, 0.0012, 0.000004, 0.004);
+            const th = c.th;
             const hk = (20 + (reduce ? 0 : 3 * Math.sin(t * 0.0007 + c.ph))) * S;
-            if (Math.abs(h - c.h) > 0.1 || Math.abs(th - c.th) > 0.004 || Math.abs(hk - c.hk) > 0.15) { c.h = h; c.th = th; c.hk = hk; c.n.setAttribute('d', crane(c, h)); }
+            if (Math.abs(h - c.h) > 0.1 || Math.abs(th - c.thd) > 0.002 || Math.abs(hk - c.hk) > 0.15) { c.h = h; c.thd = th; c.hk = hk; c.n.setAttribute('d', crane(c, h)); }
             if (Math.abs(g - c.g) > 0.02 || (g === 0 && c.g !== 0)) { c.g = g; c.n.setAttribute('stroke-opacity', 0.6 + 0.3 * g); }
             continue;
           }
@@ -212,10 +302,7 @@
             c.n.classList.toggle('lit', g > 0.35);
           }
         }
-        for (const c of cars) {
-          if (!reduce) { c.p += c.v * dt; if (c.p > c.hi) c.p = c.lo; else if (c.p < c.lo) c.p = c.hi; }
-          place(c);
-        }
+        if (!reduce) drive(cars, dt, gap, place);
       }
     };
   }
@@ -360,25 +447,42 @@
       hatchLines = el('path', { d, class: 'acc hatchln', 'stroke-opacity': 0.45 }, L.mid);
       // the pointer over the plot: a thin orange outline and a very light tint (drawn under the hatch)
       plotFx = el('g', { class: 'plotfx' }, L.mid);
-      plotFx.appendChild(el('rect', { x: r1(hatch.bx), y: r1(hatch.by), width: r1(hatch.bw), height: r1(hatch.bh), fill: 'var(--accent)', 'fill-opacity': 0.1, stroke: 'none' }, null));
-      plotFx.appendChild(el('rect', { x: r1(hatch.bx), y: r1(hatch.by), width: r1(hatch.bw), height: r1(hatch.bh), class: 'acc', 'stroke-width': 1.2, 'stroke-opacity': 0.8 }, null));
+      plotFx.appendChild(el('rect', { x: r1(hatch.bx), y: r1(hatch.by), width: r1(hatch.bw), height: r1(hatch.bh), fill: 'var(--accent)', 'fill-opacity': 0.05, stroke: 'none' }, null));
+      plotFx.appendChild(el('rect', { x: r1(hatch.bx), y: r1(hatch.by), width: r1(hatch.bw), height: r1(hatch.bh), class: 'acc', 'stroke-width': 1, 'stroke-opacity': 0.25 }, null));
       L.mid.insertBefore(plotFx, hatchLines);
     }
-    // a few cars
+    // a few cars: each drives one lane and goes straight on at the crossings; at the roundabout it drives round it
+    // (the way the traffic goes: right-hand lanes, anticlockwise) instead of vanishing
+    const lanes = [], rho = 20, sq = Math.sqrt(rho * rho - 36), TAU = 2 * Math.PI;
+    for (const dir of [1, -1]) {                                   // east on the south lane, west on the north lane
+      const y = y1 + dir * 6, pts = [], A = Math.atan2(6, sq);
+      if (rx === null) dots(pts, dir > 0 ? VX : W + 10, y, dir > 0 ? W + 10 : VX, y);
+      else if (dir > 0) { dots(pts, VX, y, rx - sq, y); arcDots(pts, rx, y1, rho, Math.PI - A, A); dots(pts, rx + sq, y, W + 10, y); }
+      else { dots(pts, W + 10, y, rx + sq, y); arcDots(pts, rx, y1, rho, -A, A - Math.PI); dots(pts, rx - sq, y, VX, y); }
+      lanes.push(route(pts, 8));
+    }
+    for (const x of xs) for (const dir of [1, -1]) {               // south on the west lane, north on the east lane
+      const xx = x - dir * 6, pts = [];
+      if (x !== rx) dots(pts, xx, dir > 0 ? -10 : H + 10, xx, dir > 0 ? H + 10 : -10);
+      else if (dir > 0) { dots(pts, xx, -10, xx, y1 - sq); arcDots(pts, rx, y1, rho, Math.atan2(-sq, -6), Math.atan2(sq, -6) - TAU); dots(pts, xx, y1 + sq, xx, H + 10); }
+      else { dots(pts, xx, H + 10, xx, y1 + sq); arcDots(pts, rx, y1, rho, Math.atan2(sq, 6), Math.atan2(-sq, 6)); dots(pts, xx, y1 - sq, xx, -10); }
+      lanes.push(route(pts, 8));
+    }
+    const order = lanes.map((_, i) => i);
+    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
     const cars = [];
     for (let n = 0; n < o.cars; n++) {
-      const ax = n % (xs.length + 1), v = (r() < 0.5 ? -1 : 1) * (0.0007 + r() * 0.001) / 16.7;
-      cars.push({ ax, v, p: r(), n: el('rect', { width: ax ? 3 : 8, height: ax ? 8 : 3, 'fill-opacity': 0.6, class: 'solid-ink' }, L.mid), b: lights(L, 16, 4, 0) });
+      const v0 = 0.02 + r() * 0.025;                               // px per millisecond (20 to 45 px a second)
+      cars.push({ id: n, rt: lanes[order[n % lanes.length]], s: 0, v0, v: v0, free: 0, wait: 0, n: el('rect', { x: -4, y: -1.5, width: 8, height: 3, 'fill-opacity': 0.6, class: 'solid-ink' }, L.mid), b: lights(L, 16, 4, 0) });
     }
-    const place = c => {
-      let x, y;
-      if (c.ax === 0) { x = VX + c.p * (W - VX); y = y1 + (c.v > 0 ? 6 : -6); }
-      else { x = xs[c.ax - 1] + (c.v > 0 ? -6 : 6); y = c.p * H; }
-      c.n.setAttribute('x', r1(c.ax ? x - 1.5 : x - 4)); c.n.setAttribute('y', r1(c.ax ? y - 4 : y - 1.5));
-      c.n.style.visibility = rx !== null && Math.hypot(x - rx, y - y1) < rr + 4 ? 'hidden' : '';
-      aim(c.b, x, y, c.ax ? (c.v > 0 ? 90 : 270) : (c.v > 0 ? 0 : 180), c.n.style.visibility === 'hidden');
+    const place = (c, x, y, a) => {
+      const deg = a * 180 / Math.PI;
+      c.n.setAttribute('transform', `translate(${r1(x)} ${r1(y)}) rotate(${r1(deg)})`);
+      aim(c.b, x, y, deg, false);
     };
-    cars.forEach(place);
+    const gap = { stop: 18, slow: 42, half: 8, same: 0.7, clear: 12 };
+    spread(cars, 30, r);
+    drive(cars, 0, gap, place);
     // head office pin with a slow pulse (drawn larger on big screens)
     let rings = null, plotOn = false;
     if (pin) {
@@ -412,7 +516,7 @@
       idle: t => [(VX + W) / 2 + (W - VX) * 0.3 * Math.sin(t * 0.00035), H / 2 + H * 0.2 * Math.sin(t * 0.0005 + 1)],
       ring: t => { if (rings && !reduce) setRing(t); },   // called every frame, so the pulse is as smooth as the CSS ones
       update(sx, sy, t, dt) {
-        if (!reduce) for (const c of cars) { c.p = (c.p + c.v * dt + 1) % 1; place(c); }
+        if (!reduce) drive(cars, dt, gap, place);
         if (plotFx) {
           const on = ptr.on && ptr.x > hatch.bx - 6 && ptr.x < hatch.bx + hatch.bw + 6 && ptr.y > hatch.by - 6 && ptr.y < hatch.by + hatch.bh + 6;
           if (on !== plotOn) { plotOn = on; plotFx.classList.toggle('on', on); hatchLines.classList.toggle('on', on); }
@@ -420,6 +524,292 @@
       }
     };
   }
+
+  // ---- Services background: four work zones ----
+  // shared bits: cars on straight lanes, flowing water lines, hatching
+  const zoneCars = (L, lanes, n, r, clear) => {
+    const cars = [];
+    for (let i = 0; i < n; i++) {
+      const v0 = 0.02 + r() * 0.025;
+      cars.push({ id: i, rt: lanes[i % lanes.length], s: 0, v0, v: v0, free: 0, wait: 0, n: el('rect', { x: -4, y: -1.5, width: 8, height: 3, 'fill-opacity': 0.6, class: 'solid-ink' }, L.mid), b: lights(L, 16, 4, 0) });
+    }
+    const place = (c, x, y, a) => { const d = a * 180 / Math.PI; c.n.setAttribute('transform', `translate(${r1(x)} ${r1(y)}) rotate(${r1(d)})`); aim(c.b, x, y, d, false); };
+    const gap = { stop: 18, slow: 42, half: 8, same: 0.7, clear: clear || 9 };
+    spread(cars, 34, r); drive(cars, 0, gap, place);
+    return { step: dt => { if (!reduce) drive(cars, dt, gap, place); } };
+  };
+  const zoneHatch = (x, y, w, h, step) => {
+    let d = '';
+    for (let t = -h; t < w; t += step) {
+      let xa = x + t, ya = y + h, xb = xa + h, yb = y;
+      if (xa < x) { ya -= x - xa; xa = x; }
+      if (xb > x + w) { yb += xb - (x + w); xb = x + w; }
+      if (xa < xb) d += seg(xa, ya, xb, yb);
+    }
+    return d;
+  };
+  const boxD = (x, y, w, h) => `M${r1(x)} ${r1(y)}h${r1(w)}v${r1(h)}h${-r1(w)}Z`;
+
+  // Services: four work zones, one under the other (roads, bridges, buildings, water works), each drawn as it is built
+  function zones(L) {
+    const pw = W - VX, r = rng(5), X = f => VX + pw * f, art = el('g', { class: 'ink' }, L.art), top = Math.max(100, (document.querySelector('.bar') ? document.querySelector('.bar').offsetHeight : 90) + 10), bh = (H - top - 6) / 4;
+    const bandY = i => top + i * bh;
+    // separators and small captions
+    let sep = '';
+    for (let i = 1; i < 4; i++) sep += seg(VX + 12, bandY(i), W - 12, bandY(i));
+    el('path', { d: sep, 'stroke-opacity': 0.22, 'stroke-dasharray': '3 5' }, art);
+    ['Roads', 'Bridges', 'Buildings', 'Water works'].forEach((n, i) => {
+      const t = el('text', { x: VX + 16, y: r1(bandY(i) + 20), 'fill-opacity': 0.55, class: 'lbl', 'font-size': 11, 'letter-spacing': '0.14em' }, L.top);
+      t.textContent = `0${i + 1}  ${n.toUpperCase()}`;
+    });
+    const mid = i => bandY(i) + bh * 0.58;
+    // 1 roads: paved to the left of xp (markings), a base course beyond it; a paver and cones at the join
+    const c0 = mid(0), xp = X(0.64);
+    let d = seg(VX, c0 - 12, xp, c0 - 12) + seg(VX, c0 + 12, xp, c0 + 12);
+    el('path', { d, 'stroke-opacity': 0.32 }, art);
+    el('path', { d: seg(VX, c0, xp, c0), 'stroke-opacity': 0.16, 'stroke-dasharray': '7 7' }, art);
+    el('path', { d: seg(xp, c0 - 12, W, c0 - 12) + seg(xp, c0 + 12, W, c0 + 12), 'stroke-opacity': 0.22, 'stroke-dasharray': '2 5' }, art);
+    let layer = '';
+    for (let x = xp + 14; x < W - 6; x += 20) layer += seg(x, c0 - 10, x + 8, c0 + 10);
+    el('path', { d: layer, 'stroke-opacity': 0.14 }, art);
+    el('path', { d: boxD(xp - 38, c0 - 16, 34, 32) + seg(xp - 38, c0 - 6, xp - 4, c0 - 6) + seg(xp - 38, c0 + 6, xp - 4, c0 + 6), class: 'bld', 'stroke-opacity': 0.4 }, art);
+    el('path', { d: `M${r1(xp + 6)} ${r1(c0 - 20)}l4 -8l4 8Z` + `M${r1(xp + 6)} ${r1(c0 + 28)}l4 -8l4 8Z`, class: 'acc', 'stroke-opacity': 0.8 }, art);
+    const roller = el('g', {}, L.mid);
+    for (const dx of [-9, 6]) el('rect', { x: dx - 3, y: -7, width: 6, height: 14, rx: 2, class: 'bld ink', 'stroke-opacity': 0.55 }, roller);
+    el('rect', { x: -7, y: -4, width: 14, height: 8, class: 'bld ink', 'stroke-opacity': 0.55 }, roller);
+    // 2 bridges: a river running down the band, a road over it
+    const c1 = mid(1), rx = X(0.5), hw = 26, dk = 15, y0 = bandY(1) + 6, y1 = bandY(2) - 6;
+    const riv = s => { let q = '', pen = false; for (let y = y0; y <= y1; y += 5) { if (Math.abs(y - c1) < dk + 0.5) { pen = false; continue; } q += (pen ? 'L' : 'M') + r1(rx + s + 4 * Math.sin((y - y0) / 40)) + ' ' + r1(y); pen = true; } return q; };
+    el('path', { d: riv(-hw) + riv(hw), 'stroke-opacity': 0.34 }, art);
+    let tk = '';
+    for (let y = y0 + 4; y < y1; y += 11) { if (Math.abs(y - c1) < dk + 6) continue; const len = Math.round((y - y0) / 11) % 2 ? 9 : 5, o = 4 * Math.sin((y - y0) / 40); tk += seg(rx - hw + o, y, rx - hw + o - len, y) + seg(rx + hw + o, y, rx + hw + o + len, y); }
+    el('path', { d: tk, 'stroke-opacity': 0.22 }, art);
+    el('path', { d: seg(VX, c1 - 11, W, c1 - 11) + seg(VX, c1 + 11, W, c1 + 11), 'stroke-opacity': 0.3 }, art);
+    el('path', { d: seg(VX, c1, W, c1), 'stroke-opacity': 0.14, 'stroke-dasharray': '6 6' }, art);
+    let br = seg(rx - hw - 14, c1 - dk, rx + hw + 14, c1 - dk) + seg(rx - hw - 14, c1 + dk, rx + hw + 14, c1 + dk);
+    for (const s of [-1, 1]) br += seg(rx + s * (hw + 4), c1 - dk, rx + s * (hw + 4), c1 + dk) + seg(rx + s * (hw + 14), c1 - dk, rx + s * (hw + 14), c1 + dk);
+    el('path', { d: br, 'stroke-opacity': 0.4 }, art);
+    let pr = '';
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) pr += boxD(rx + sx * 14 - 5, sy < 0 ? c1 - dk - 7 : c1 + dk, 10, 7);
+    el('path', { d: pr, class: 'bld', 'stroke-opacity': 0.4 }, art);
+    const flows = [-12, 0, 12].map(o => { let q = '', pen = false; for (let y = y0; y <= y1; y += 5) { if (Math.abs(y - c1) < dk + 0.5) { pen = false; continue; } q += (pen ? 'L' : 'M') + r1(rx + o + 4 * Math.sin((y - y0) / 40)) + ' ' + r1(y); pen = true; } return el('path', { d: q, class: 'ink', 'stroke-opacity': 0.2, 'stroke-dasharray': '12 24' }, L.mid); });
+    // 3 buildings: a frame in progress, bays still to come, a plot next to it
+    const b0 = bandY(2) + bh * 0.3, b1 = bandY(3) - bh * 0.12, bx0 = X(0.1), bx1 = X(0.72), nx = Math.max(3, Math.round((bx1 - bx0) / 46)), ny = Math.max(2, Math.round((b1 - b0) / 40)), kb = Math.max(1, Math.round(nx * 0.6)), bxm = bx0 + (bx1 - bx0) * kb / nx;
+    let solid = boxD(bx0, b0, bxm - bx0, b1 - b0), grid = '', cols = '', dash = `M${r1(bxm)} ${r1(b0)}H${r1(bx1)}V${r1(b1)}H${r1(bxm)}`, dgrid = '';
+    for (let i = 1; i < nx; i++) { const x = bx0 + (bx1 - bx0) * i / nx; if (i < kb) grid += seg(x, b0, x, b1); else dgrid += seg(x, b0, x, b1); }
+    for (let j = 1; j < ny; j++) { const y = b0 + (b1 - b0) * j / ny; grid += seg(bx0, y, bxm, y); dgrid += seg(bxm, y, bx1, y); }
+    for (let i = 0; i <= kb; i++) for (let j = 0; j <= ny; j++) cols += boxD(bx0 + (bx1 - bx0) * i / nx - 2, b0 + (b1 - b0) * j / ny - 2, 4, 4);
+    el('path', { d: solid + cols, 'stroke-opacity': 0.34 }, art);
+    el('path', { d: grid, 'stroke-opacity': 0.14 }, art);
+    el('path', { d: dash, 'stroke-opacity': 0.3, 'stroke-dasharray': '3 5' }, art);
+    el('path', { d: dgrid, 'stroke-opacity': 0.12, 'stroke-dasharray': '3 5' }, art);
+    el('path', { d: seg(bxm, b0 - 8, bxm, b1 + 8), class: 'acc', 'stroke-opacity': 0.7 }, art);
+    el('path', { d: zoneHatch(X(0.78), b0, pw * 0.16, b1 - b0, 7) + boxD(X(0.78), b0, pw * 0.16, b1 - b0), 'stroke-opacity': 0.24 }, art);
+    // 4 water works: a canal with a sluice gate, embankments, a pump house
+    const c3 = mid(3), cw = 20;
+    el('path', { d: seg(VX, c3 - cw, W, c3 - cw) + seg(VX, c3 + cw, W, c3 + cw), 'stroke-opacity': 0.34 }, art);
+    let et = '';
+    for (let x = VX + 6; x < W; x += 11) { const len = Math.round((x - VX) / 11) % 2 ? 9 : 5; et += seg(x, c3 - cw, x, c3 - cw - len) + seg(x, c3 + cw, x, c3 + cw + len); }
+    el('path', { d: et, 'stroke-opacity': 0.22 }, art);
+    const gx = X(0.58);
+    el('path', { d: boxD(gx - 4, c3 - cw - 7, 8, 14) + boxD(gx - 4, c3 + cw - 7, 8, 14), class: 'bld', 'stroke-opacity': 0.4 }, art);
+    el('path', { d: seg(gx - 2, c3 - cw + 7, gx - 2, c3 + cw - 7) + seg(gx + 2, c3 - cw + 7, gx + 2, c3 + cw - 7), class: 'acc', 'stroke-opacity': 0.8 }, art);
+    const pz = { x: X(0.66), y: c3 - cw - 14 - 30, w: 36, h: 26 };
+    el('path', { d: boxD(pz.x, pz.y, pz.w, pz.h) + boxD(pz.x + 7, pz.y + 7, 12, 12) + seg(pz.x + 24, pz.y + pz.h, pz.x + 24, c3 - cw) + seg(pz.x + 30, pz.y + pz.h, pz.x + 30, c3 - cw), class: 'bld', 'stroke-opacity': 0.38 }, art);
+    el('circle', { cx: r1(X(0.88)), cy: r1(c3 - cw - 30), r: 16, class: 'bld', 'stroke-opacity': 0.34 }, art);
+    el('circle', { cx: r1(X(0.88)), cy: r1(c3 - cw - 30), r: 9, 'stroke-opacity': 0.2 }, art);
+    const cflow = [-9, 0, 9].map(o => el('path', { d: seg(VX, c3 + o, W, c3 + o), class: 'ink', 'stroke-opacity': 0.2, 'stroke-dasharray': '12 24' }, L.mid));
+    const lanes = [1, -1].map(dir => { const pts = []; dots(pts, dir > 0 ? VX : W + 10, c1 + dir * 6, dir > 0 ? W + 10 : VX, c1 + dir * 6); return route(pts, 8); });
+    const cars = zoneCars(L, lanes, 4, r, 9);
+    const place = t => { const u = reduce ? 0.4 : (t / 6000) % 2, f = 0.5 - 0.5 * Math.cos(Math.PI * (u < 1 ? u : 2 - u)); aim(roller, xp - 60 - f * 120, c0, u < 1 ? 180 : 0); };
+    place(0);
+    return {
+      spotR: Math.min(250, pw * 0.45),
+      idle: t => [VX + pw * (0.5 + 0.3 * Math.sin(t * 0.00035)), H / 2 + H * 0.2 * Math.sin(t * 0.0005 + 1)],
+      ring: () => {},
+      update(sx, sy, t, dt) {
+        if (reduce) return;
+        cars.step(dt); place(t);
+        flows.forEach((f, i) => f.setAttribute('stroke-dashoffset', r1(-t * 0.012 * (1 + i * 0.1))));
+        cflow.forEach((f, i) => f.setAttribute('stroke-dashoffset', r1(-t * 0.012 * (1 + i * 0.1))));
+      }
+    };
+  }
+
+
+  // ==== Plant & Equipment page: construction site seen from above (start) ====
+  // Equipment: a construction site seen from above. A haul road loops round a building going up; a tower
+  // crane (always orange) swings over it and follows the pointer; dump trucks and a water tanker drive the
+  // loop, an excavator swings its arm and a roller works a lane in the yard by the gate.
+  function worksite(L) {
+    const s = Math.max(0.9, Math.min(1.3, (W - VX) / 520));
+    const left = VX + 26, right = W - 26, top = 122, bot = H - 26, aw = right - left;
+    const hw = 12 * s, cr = 26 * s, R = cr + hw, ir = cr - hw;
+    const OX0 = left + 18, OY0 = top + 18, OX1 = right - 18, OY1 = bot - 118 * s;
+    const cx0 = OX0 + hw, cy0 = OY0 + hw, cx1 = OX1 - hw, cy1 = OY1 - hw;       // centre line of the loop
+    const gx = left + aw * 0.2;                                                  // gate
+    const yy = (OY1 + bot) / 2;                                                  // middle of the yard
+    const art = el('g', { class: 'ink' }, L.art);
+    const rr = (x0, y0, x1, y1, r) =>
+      `M${r1(x0 + r)} ${r1(y0)}H${r1(x1 - r)}A${r1(r)} ${r1(r)} 0 0 1 ${r1(x1)} ${r1(y0 + r)}V${r1(y1 - r)}A${r1(r)} ${r1(r)} 0 0 1 ${r1(x1 - r)} ${r1(y1)}H${r1(x0 + r)}A${r1(r)} ${r1(r)} 0 0 1 ${r1(x0)} ${r1(y1 - r)}V${r1(y0 + r)}A${r1(r)} ${r1(r)} 0 0 1 ${r1(x0 + r)} ${r1(y0)}Z`;
+    // site boundary with a gate (dashed), gate posts
+    el('path', { d: `M${r1(gx - hw)} ${r1(bot)}H${r1(left)}V${r1(top)}H${r1(right)}V${r1(bot)}H${r1(gx + hw)}`, 'stroke-opacity': 0.3, 'stroke-dasharray': '3 5' }, art);
+    el('path', { d: seg(gx - hw, bot, gx - hw, bot - 12) + seg(gx + hw, bot, gx + hw, bot - 12), 'stroke-opacity': 0.4 }, art);
+    // haul road: outer edge (open at the gate), inner edge, dashed centre line, entry road
+    const outer = `M${r1(gx - hw)} ${r1(OY1)}H${r1(OX0 + R)}A${r1(R)} ${r1(R)} 0 0 1 ${r1(OX0)} ${r1(OY1 - R)}V${r1(OY0 + R)}A${r1(R)} ${r1(R)} 0 0 1 ${r1(OX0 + R)} ${r1(OY0)}H${r1(OX1 - R)}A${r1(R)} ${r1(R)} 0 0 1 ${r1(OX1)} ${r1(OY0 + R)}V${r1(OY1 - R)}A${r1(R)} ${r1(R)} 0 0 1 ${r1(OX1 - R)} ${r1(OY1)}H${r1(gx + hw)}`;
+    el('path', { d: outer + rr(OX0 + 2 * hw, OY0 + 2 * hw, OX1 - 2 * hw, OY1 - 2 * hw, ir) + seg(gx - hw, bot, gx - hw, OY1) + seg(gx + hw, bot, gx + hw, OY1), 'stroke-opacity': 0.3 }, art);
+    el('path', { d: rr(cx0, cy0, cx1, cy1, cr) + seg(gx, bot, gx, cy1), 'stroke-opacity': 0.16, 'stroke-dasharray': '6 6' }, art);
+    // the building: columns and floor edges where it is built, dashed where the next bays will go
+    const m = 22 * s, bx0 = cx0 + hw + m, by0 = cy0 + hw + m, bx1 = cx1 - hw - m, by1 = cy1 - hw - m;
+    const nx = Math.max(3, Math.round((bx1 - bx0) / (56 * s))), ny = Math.max(3, Math.round((by1 - by0) / (56 * s)));
+    const kb = Math.max(1, Math.round(nx * 0.6)), bxm = bx0 + (bx1 - bx0) * kb / nx;
+    let solid = `M${r1(bx0)} ${r1(by0)}H${r1(bxm)}V${r1(by1)}H${r1(bx0)}Z`, grid = '', cols = '', dash = '', dgrid = '';
+    for (let i = 1; i < kb; i++) grid += seg(bx0 + (bx1 - bx0) * i / nx, by0, bx0 + (bx1 - bx0) * i / nx, by1);
+    for (let j = 1; j < ny; j++) grid += seg(bx0, by0 + (by1 - by0) * j / ny, bxm, by0 + (by1 - by0) * j / ny);
+    for (let i = 0; i <= kb; i++) for (let j = 0; j <= ny; j++) {
+      const x = bx0 + (bx1 - bx0) * i / nx, y = by0 + (by1 - by0) * j / ny;
+      cols += `M${r1(x - 2)} ${r1(y - 2)}h4v4h-4Z`;
+    }
+    dash = `M${r1(bxm)} ${r1(by0)}H${r1(bx1)}V${r1(by1)}H${r1(bxm)}`;
+    for (let i = kb + 1; i < nx; i++) dgrid += seg(bx0 + (bx1 - bx0) * i / nx, by0, bx0 + (bx1 - bx0) * i / nx, by1);
+    for (let j = 1; j < ny; j++) dgrid += seg(bxm, by0 + (by1 - by0) * j / ny, bx1, by0 + (by1 - by0) * j / ny);
+    el('path', { d: solid + cols, 'stroke-opacity': 0.34 }, art);
+    el('path', { d: grid, 'stroke-opacity': 0.14 }, art);
+    el('path', { d: dash, 'stroke-opacity': 0.3, 'stroke-dasharray': '3 5' }, art);
+    el('path', { d: dgrid, 'stroke-opacity': 0.12, 'stroke-dasharray': '3 5' }, art);
+    // yard left of the gate: two stockpiles
+    const w1 = gx - hw - left;
+    for (const [fx, fy, rad] of [[0.34, -0.1, 16], [0.7, 0.18, 11]]) {
+      const x = left + w1 * fx, y = yy + 59 * s * fy, q = rad * s;
+      el('circle', { cx: r1(x), cy: r1(y), r: r1(q), 'stroke-opacity': 0.3 }, art);
+      el('circle', { cx: r1(x), cy: r1(y), r: r1(q * 0.5), 'stroke-opacity': 0.2 }, art);
+    }
+    // yard right of the gate: the excavator's swing circle and tracks, and the roller's lane
+    const ex = gx + hw + 74 * s, ey = yy, es = s * 0.9;
+    el('circle', { cx: r1(ex), cy: r1(ey), r: r1(56 * es), 'stroke-opacity': 0.16, 'stroke-dasharray': '3 5' }, art);
+    for (const dy of [-15, 7]) el('rect', { x: r1(ex - 17 * es), y: r1(ey + dy * es), width: r1(34 * es), height: r1(8 * es), rx: r1(3 * es), class: 'bld', 'stroke-opacity': 0.4 }, art);
+    const rl0 = ex + 74 * es, rl1 = right - 22, lh = 15 * s;
+    el('path', { d: `M${r1(rl0 - 14)} ${r1(yy - lh)}H${r1(rl1 + 14)}V${r1(yy + lh)}H${r1(rl0 - 14)}Z`, 'stroke-opacity': 0.2, 'stroke-dasharray': '3 5' }, art);
+    // ---- moving parts ----
+    const cls = { class: 'ink bld', 'stroke-opacity': 0.55 };
+    // trucks on the loop (clockwise, keeping to the lane on the right of the centre line)
+    const wx = cx1 - cx0 - 2 * cr, wy = cy1 - cy0 - 2 * cr, qa = cr * Math.PI / 2;
+    const segs = [
+      [wx, u => [cx1 - cr - u, cy1, 180]],
+      [qa, u => { const a = 90 + 90 * u / qa; return [cx0 + cr + cr * Math.cos(a * Math.PI / 180), cy1 - cr + cr * Math.sin(a * Math.PI / 180), a + 90]; }],
+      [wy, u => [cx0, cy1 - cr - u, 270]],
+      [qa, u => { const a = 180 + 90 * u / qa; return [cx0 + cr + cr * Math.cos(a * Math.PI / 180), cy0 + cr + cr * Math.sin(a * Math.PI / 180), a + 90]; }],
+      [wx, u => [cx0 + cr + u, cy0, 0]],
+      [qa, u => { const a = 270 + 90 * u / qa; return [cx1 - cr + cr * Math.cos(a * Math.PI / 180), cy0 + cr + cr * Math.sin(a * Math.PI / 180), a + 90]; }],
+      [wy, u => [cx1, cy0 + cr + u, 90]],
+      [qa, u => { const a = 90 * u / qa; return [cx1 - cr + cr * Math.cos(a * Math.PI / 180), cy1 - cr + cr * Math.sin(a * Math.PI / 180), a + 90]; }],
+    ];
+    const perim = segs.reduce((a, q) => a + q[0], 0);
+    const onLoop = d => { d = ((d % perim) + perim) % perim; for (const [len, f] of segs) { if (d <= len) return f(d); d -= len; } return segs[0][1](0); };
+    const truck = (tank) => {
+      const g = el('g', {}, L.mid), k = s * 1.05;
+      el('rect', { x: r1(-15 * k), y: r1(-4.5 * k), width: r1(20 * k), height: r1(9 * k), rx: tank ? r1(4.5 * k) : 0, ...cls }, g);
+      el('rect', { x: r1(6 * k), y: r1(-4 * k), width: r1(7 * k), height: r1(8 * k), ...cls }, g);
+      return g;
+    };
+    const veh = [
+      { g: truck(false), d: perim * 0.06, v: 0.030 * s, b: lights(L, 18, 4, 0) },
+      { g: truck(false), d: perim * 0.55, v: 0.026 * s, b: lights(L, 18, 4, 0) },
+      { g: truck(true), d: perim * 0.8, v: 0.022 * s, b: lights(L, 18, 4, 0) },
+    ];
+    const putVeh = c => { const [x, y, a] = onLoop(c.d); aim(c.g, x, y, a); aim(c.b, x, y, a); };
+    veh.forEach(putVeh);
+    // excavator: the upper part turns, the arm is orange
+    const exg = el('g', {}, L.mid);
+    el('rect', { x: r1(-11 * es), y: r1(-9 * es), width: r1(20 * es), height: r1(18 * es), rx: r1(3 * es), ...cls }, exg);
+    el('rect', { x: r1(-1 * es), y: r1(-9 * es), width: r1(9 * es), height: r1(8 * es), ...cls }, exg);
+    el('rect', { x: r1(-15 * es), y: r1(-8 * es), width: r1(4 * es), height: r1(16 * es), ...cls }, exg);
+    el('path', { d: `M${r1(9 * es)} 0H${r1(34 * es)}M${r1(34 * es)} 0H${r1(50 * es)}M${r1(50 * es)} ${r1(-4 * es)}L${r1(56 * es)} ${r1(-6 * es)}V${r1(6 * es)}L${r1(50 * es)} ${r1(4 * es)}Z`, class: 'acc', 'stroke-opacity': 0.85, fill: 'none' }, exg);
+    let eA = -0.6, rA = 0;
+    // roller working back and forth along its lane
+    const rol = el('g', {}, L.mid), k2 = s;
+    for (const dx of [-13, 8]) el('rect', { x: r1((dx - 3) * k2), y: r1(-8 * k2), width: r1(6 * k2), height: r1(16 * k2), rx: r1(2 * k2), ...cls }, rol);
+    el('rect', { x: r1(-9 * k2), y: r1(-5 * k2), width: r1(18 * k2), height: r1(10 * k2), ...cls }, rol);
+    el('rect', { x: r1(-2 * k2), y: r1(-4 * k2), width: r1(7 * k2), height: r1(8 * k2), ...cls }, rol);
+    // tower crane: mast in the unbuilt bays; the jib turns slowly, or towards the pointer
+    // the mast stands in the dashed bays; the jib has a fixed length that is chosen so that its whole circle (and the
+    // counter-jib's) stays inside the dotted site boundary, so it never has to be cut short or bent
+    const mx = Math.min(bx1 - 10 * s, Math.max(bxm + 10 * s, (left + right) / 2 + aw * 0.1));
+    const J = Math.max(40 * s, Math.min(190 * s, mx - left - 16 * s, right - mx - 16 * s, (bot - top) / 2 - 16 * s));
+    const my = Math.max(top + J + 12 * s, Math.min(bot - J - 12 * s, by0 + (by1 - by0) * 0.4));
+    const cg = el('g', { class: 'acc', 'stroke-opacity': 0.8, fill: 'none' }, L.top);
+    // mast: a square tower section with its diagonals
+    el('path', { d: `M${r1(mx - 6 * s)} ${r1(my - 6 * s)}h${r1(12 * s)}v${r1(12 * s)}h${r1(-12 * s)}Z` + seg(mx - 6 * s, my - 6 * s, mx + 6 * s, my + 6 * s) + seg(mx + 6 * s, my - 6 * s, mx - 6 * s, my + 6 * s) }, cg);
+    const jib = el('path', {}, cg), cnt = el('path', {}, cg), trol = el('path', {}, cg), cwt = el('path', { class: 'solid' }, cg);
+    const Lmax = J / 0.92, CJ = Math.max(24 * s, 0.32 * J);
+    let cTh = Math.PI, cQ = 0.6;
+    const CR = { a: cTh, q: cQ };
+    const reach = (th, ln) => [mx + ln * Math.cos(th), my + ln * Math.sin(th)];
+    const setCrane = (t, dt, live) => {
+      let th = Math.PI + 0.42 * Math.sin(t * 0.0003), tq = 0.6 + 0.2 * Math.sin(t * 0.0005);
+      // only a pointer over the circle the jib can reach (or just beside it) steers it; anywhere else it idles
+      if (live && ptr.on && Math.hypot(ptr.x - mx, ptr.y - my) < J + 24 * s) {
+        const dd = Math.hypot(ptr.x - mx, ptr.y - my);
+        th = Math.atan2(ptr.y - my, ptr.x - mx);
+        tq = Math.max(0.3, Math.min(0.95, dd / J));
+      }
+      if (dt) {
+        // eased with a speed limit and a gentle start and stop, so it never snaps (also when the pointer leaves)
+        let dth = th - CR.a; dth = Math.atan2(Math.sin(dth), Math.cos(dth));
+        glide(CR, 'a', CR.a + dth, dt, 0.0016, 0.000006, 0.006);
+        glide(CR, 'q', tq, dt, 0.0008, 0.000004, 0.004);
+        cTh = CR.a; cQ = CR.q;
+      } else { cTh = CR.a = th; cQ = CR.q = tq; CR._va = CR._vq = 0; }
+      const [tx, ty] = reach(cTh, J);
+      const [ux, uy] = reach(cTh + Math.PI, CJ);
+      // draw the arms as lattice booms: two rails with zig-zag bracing, in the arm's own direction
+      const c = Math.cos(cTh), sn = Math.sin(cTh), P = (a, w) => `${r1(mx + a * c - w * sn)} ${r1(my + a * sn + w * c)}`;
+      const Lj = Math.hypot(tx - mx, ty - my), Lc = Math.hypot(ux - mx, uy - my), hw = 3 * s, a0 = 7 * s;
+      // bracing has a fixed pitch measured from the mast, so a longer arm shows more cells and a shorter one
+      // fewer, and the last cell is cut off smoothly at the arm's end (the count never jumps)
+      const pitch = 11 * s;
+      const boom = (len, w, sg) => {
+        let d = `M${P(sg * a0, -w)}L${P(sg * len, -w)}L${P(sg * len, w)}L${P(sg * a0, w)}`;
+        for (let i = 0; a0 + i * pitch < len; i++) {
+          const a = a0 + i * pitch, b = Math.min(len, a + pitch), w0 = i % 2 ? w : -w, w1 = -w0;
+          d += `M${P(sg * a, w0)}L${P(sg * b, w0 + (w1 - w0) * (b - a) / pitch)}`;
+        }
+        return d;
+      };
+      jib.setAttribute('d', Lj > a0 + 8 * s ? boom(Lj, hw, 1) : '');
+      // the counter-jib is short; its counterweight is a solid block at the end
+      const cl = Math.max(a0 + 10 * s, Lc), bk = (a, b, w) => `M${P(-a, -w)}L${P(-b, -w)}L${P(-b, w)}L${P(-a, w)}Z`;
+      cnt.setAttribute('d', boom(cl, hw, -1) + `M${P(-3 * s, hw + 3 * s)}L${P(5 * s, hw + 3 * s)}L${P(5 * s, hw + 9 * s)}L${P(-3 * s, hw + 9 * s)}Z`);   // plus the operator's cab
+      cwt.setAttribute('d', bk(cl - 9 * s, cl, hw + 2 * s));
+      // trolley with its hook, running along the arm
+      const q = cQ * Lj, tw = hw + 2 * s;
+      trol.setAttribute('d', `M${P(q - 3 * s, -tw)}L${P(q + 3 * s, -tw)}L${P(q + 3 * s, tw)}L${P(q - 3 * s, tw)}Z`);
+    };
+    setCrane(0, 0, false);
+    const EX = { a: -0.6 };
+    const place2 = (t, live, dt) => {
+      if (live) {
+        // excavator: turns slowly, or towards the pointer when it is near
+        let a = -0.6 + 0.9 * Math.sin(t * 0.0004);
+        if (ptr.on && Math.hypot(ptr.x - ex, ptr.y - ey) < 190) a = Math.atan2(ptr.y - ey, ptr.x - ex);
+        let d = a - EX.a; d = Math.atan2(Math.sin(d), Math.cos(d)); glide(EX, 'a', EX.a + d, dt || 16.7, 0.0014, 0.000005, 0.005); eA = EX.a;
+      } else eA = EX.a = -0.6;
+      exg.setAttribute('transform', `translate(${r1(ex)} ${r1(ey)}) rotate(${r1(eA * 180 / Math.PI)})`);
+      const len = rl1 - rl0, u = live ? ((t * 0.02 * s) / len) % 2 : 0.3, f = u < 1 ? u : 2 - u;
+      aim(rol, rl0 + f * len, yy, u < 1 ? 0 : 180);
+    };
+    place2(0, false);
+    return {
+      spotR: Math.min(240, (W - VX) * 0.5),
+      idle: t => [(VX + W) / 2 + (W - VX) * 0.3 * Math.sin(t * 0.00035), H / 2 + H * 0.25 * Math.sin(t * 0.0005 + 1)],
+      ring: () => {},
+      update(sx, sy, t, dt, live) {
+        if (!reduce && dt) for (const c of veh) { c.d += c.v * dt; putVeh(c); }
+        if (live === false || reduce) { place2(0, false); setCrane(0, 0, false); } else { place2(t, true, dt); setCrane(t, dt, true); }
+      }
+    };
+  }
+  // ==== Plant & Equipment page (end) ====
 
   // ---- put a drawing on the page ----
   function build() {
@@ -443,7 +833,7 @@
     const scrimG = el('g', {}, svg);
     L.top = el('g', {}, svg);
 
-    scene = ({ city, blueprint, siteplan: l => plan(l, { seed: 9, xs: [0.3, 0.7], y: 0.46, round: true, zebra: true, empty: 0.15, plot: 85, cars: 6, hatch: true }),
+    scene = ({ city, blueprint, worksite, zones,
       location: l => plan(l, { seed: 4, xs: [0.6], y: 0.56, zebra: true, empty: 0.3, plot: 95, cars: 4, pin: true }) })[kind](L);
     hotG.append(...[...L.art.cloneNode(true).childNodes]);
 
@@ -582,6 +972,7 @@
   // Runs at the display's own refresh rate (60, 90, 120, 144 Hz and so on). Movement uses the real time
   // between frames, so it is equally fast at any rate. If a slow device starts missing frames, it draws every
   // second frame instead (and tries full rate again later), which looks steadier than stuttering.
+  const sp = {};
   let last = 0, prev = 0, count = 0, late = 0, skip = 1, parity = 0, retryAt = 0, wait = 8000, refresh = 1000 / 60;
   const gaps = [];
   function frame(now) {
@@ -607,9 +998,13 @@
     if (now - last < (now - lastInput > 60000 ? 30 : 0)) return;
     const dt = Math.min(100, now - last || 16.7);
     last = now;
-    const [tx, ty] = ptr.on ? [ptr.x, ptr.y] : scene.idle(now);
-    const k = 1 - Math.pow(0.85, dt / 33);
-    sx += (tx - sx) * k; sy += (ty - sy) * k;
+    // the pointer only steers the drawing while it is fully over the drawing: over the text column, the header or the
+    // screen edge (where the drawing is cut off) the drawing carries on with its own idle movement, and glides back to the pointer when it returns
+    const over = ptr.on && (kind === 'city' || (ptr.x >= VX + 14 && ptr.x <= W - 14 && ptr.y >= bar.offsetHeight));
+    const [tx, ty] = over ? [ptr.x, ptr.y] : scene.idle(now);
+    sp.x = sx; sp.y = sy;
+    glide(sp, 'x', tx, dt, 2.2, 0.01, 0.012); glide(sp, 'y', ty, dt, 2.2, 0.01, 0.012);
+    sx = sp.x; sy = sp.y;
     moveSpot(sx, sy);
     scene.update(sx, sy, now, dt, true);
   }
@@ -619,6 +1014,17 @@
 // small line drawings at the foot of the text column: every animation runs on the page clock (same start,
 // same 10 s loop, the pin pulse is half of it), and stops while the drawing is off screen or the tab is hidden
 (() => {
+  // Smooth motion for anything that follows the pointer or hands back to its idle loop: the speed builds up and dies
+  // down (no jumps or snaps), is capped, and never overshoots. o[k] is the value, tg where it should go, h the time in ms.
+  const glide = (o, k, tg, h, vmax, acc, gain) => {
+    const vk = '_v' + k;
+    for (let r = h; r > 0; r -= 25) {
+      const st = Math.min(r, 25), d = tg - o[k], a = Math.abs(d);
+      const vd = Math.sign(d) * Math.min(vmax, gain * a, Math.sqrt(2 * acc * a) * 0.9), v = o[vk] || 0;
+      o[vk] = v + Math.max(-acc * st, Math.min(acc * st, vd - v));
+      o[k] += o[vk] * st;
+    }
+  };
   const art = document.querySelector('.art');
   if (!art) return;
   // keep the lines about 1 screen pixel wide whatever size the drawing is shown at (small phones, large screens)
@@ -641,6 +1047,7 @@
   if (sight && tick && !still) {
     const X0 = 160, X1 = 420, Y0 = 84;
     const ease = (u) => u * u * (3 - 2 * u), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+    const SL = {};
     let w = 0, near = false, wasNear = false, py = Y0, sy = Y0, curY = Y0, raf = 0, prev = 0;   // w: how much the pointer has taken over, 0 to 1
     const toSvg = (e) => { const m = svg.getScreenCTM(); return m ? new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()) : null; };
     window.addEventListener('pointermove', (e) => {
@@ -662,8 +1069,9 @@
       const idleY = Y0 + 6 * Math.sin(now * Math.PI / 2500) * sway;
       if (near && !wasNear) sy = curY;
       wasNear = near;
-      sy += (py - sy) * (1 - Math.exp(-dt / 110));
-      w += ((near ? 1 : 0) - w) * (1 - Math.exp(-dt / 140));
+      SL.y = sy; SL.w = w;
+      glide(SL, 'y', py, dt, 0.35, 0.0015, 0.01); sy = SL.y;
+      glide(SL, 'w', near ? 1 : 0, dt, 0.004, 0.000012, 0.008); w = SL.w;
       const y = curY = idleY + (sy - idleY) * w;
       const P = drawn + (1 - drawn) * w, op = fade + (1 - fade) * w, tk = lit + (1 - lit) * w;
       sight.setAttribute('d', `M${X0} ${Y0}L${(X0 + (X1 - X0) * P).toFixed(1)} ${(Y0 + (y - Y0) * P).toFixed(1)}`);
@@ -778,8 +1186,7 @@
       const craneFrame = (now) => {
         cr.raf = requestAnimationFrame(craneFrame);
         const dt = Math.min(100, now - cr.last || 16.7); cr.last = now;
-        const k = 1 - Math.exp(-dt / 110);
-        cr.x += (cr.tx - cr.x) * k; cr.y += (cr.ty - cr.y) * k;
+        glide(cr, 'x', cr.tx, dt, 0.3, 0.0013, 0.012); glide(cr, 'y', cr.ty, dt, 0.3, 0.0013, 0.012);
         cable.setAttribute('d', `M${cr.x.toFixed(1)} 16V${cr.y.toFixed(1)}`);
         hook.setAttribute('x', (cr.x - 4).toFixed(1)); hook.setAttribute('y', cr.y.toFixed(1)); trolley.setAttribute('x', (cr.x - 4).toFixed(1));
         if (!cr.on && Math.abs(cr.x - 372) < 0.3 && Math.abs(cr.y - 78) < 0.3) {
@@ -794,22 +1201,67 @@
       const zone = (p) => (p.x > 30 && p.x < 120 && p.y > 55 && p.y < 186 ? 'tall' : p.x > 140 && p.x < 280 && p.y > 38 && p.y < 186 ? 'frame'
         : p.x > 420 && p.x < 530 && p.y > 105 && p.y < 186 ? 'small1' : p.x > 535 && p.x < 620 && p.y > 85 && p.y < 186 ? 'small2'
         : p.x > 640 && p.x < 790 && p.y > 80 && p.y < 186 ? 'exc' : null);
-      let hotK = null, digT = 0;
+      let hotK = null;
       const hot = (k) => { if (k === hotK) return; hotK = k; Object.keys(objs).forEach((n) => objs[n].classList.toggle('hot', n === k)); };
-      // the excavator arm: two links, the boom from its pivot to the elbow and the stick from the elbow to the pointer
-      const BX = 690, BY = 150, L1 = 51.2, L2 = 35.6, R1 = Math.atan2(-32, 40), R2 = Math.atan2(28, 22), deg = 180 / Math.PI;
-      const digTo = (p) => {
-        let dx = p.x - BX, dy = Math.min(p.y, 168) - BY; const d = Math.hypot(dx, dy) || 1, dd = clamp(d, 18, L1 + L2 - 1);
+      // the excavator arm: boom, stick and bucket, each with its own joint and its own limits. The pointer sets where the tip
+      // of the stick should be (kept in front of the cab, above the ground); the joints are solved from that and
+      // eased towards it at a limited speed, like hydraulics. Leaving, the arm eases back into the idle loop.
+      const bucket = art.querySelector('.bucket');
+      const RAD = Math.PI / 180, BX = 690, BY = 150, L1 = 51.2, L2 = 35.6, R1 = Math.atan2(-32, 40), R2 = Math.atan2(28, 22), B0 = Math.PI / 2 - R2, deg = 180 / Math.PI;
+      const LIM = [[-75 * RAD, 4 * RAD], [25 * RAD, 150 * RAD], [0, 110 * RAD]];      // boom angle, elbow angle, bucket angle
+      const TAU = 110, VMAX = [120, 180, 260];                                          // easing time (ms) and the fastest each joint may turn (degrees a second)
+      const solve = (tx, ty, alpha) => {
+        tx = clamp(tx, 722, 776); ty = clamp(ty, 112, 160);
+        let dx = tx - BX, dy = ty - BY; const d = Math.hypot(dx, dy), dd = Math.min(d, 84);
         dx *= dd / d; dy *= dd / d;
-        const phi = Math.atan2(dy, dx), al = Math.acos(clamp((L1 * L1 + dd * dd - L2 * L2) / (2 * L1 * dd), -1, 1)), t1 = phi - al;
+        const phi = Math.atan2(dy, dx), al = Math.acos(clamp((L1 * L1 + dd * dd - L2 * L2) / (2 * L1 * dd), -1, 1));
+        const t1 = clamp(phi - al, LIM[0][0], LIM[0][1]);
         const t2 = Math.atan2(BY + dy - (BY + L1 * Math.sin(t1)), BX + dx - (BX + L1 * Math.cos(t1)));
-        boom.style.transform = `rotate(${((t1 - R1) * deg).toFixed(1)}deg)`;
-        stick.style.transform = `rotate(${(((t2 - t1) - (R2 - R1)) * deg).toFixed(1)}deg)`;
+        const psi = clamp(t2 - t1, LIM[1][0], LIM[1][1]);
+        return [t1, psi, clamp(alpha - (t1 + psi), LIM[2][0], LIM[2][1])];
+      };
+      const lerp = (a, b, u) => a + (b - a) * u;
+      const target = (p) => solve(p.x, p.y, 90 * RAD);   // the tip of the stick follows the pointer, the bucket hangs level
+      // where the idle loop (CSS) is right now, so the arm can hand over to it without a jump
+      const kf = (pts, ph) => {
+        for (let i = 1; i < pts.length; i++) if (ph <= pts[i][0]) { const u = (ph - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]); return lerp(pts[i - 1][1], pts[i][1], u * u * (3 - 2 * u)); }
+        return 0;
+      };
+      const idle = () => {
+        const ph = ((document.timeline.currentTime || performance.now()) % 10000) / 100;
+        return [R1 + kf([[0, 0], [25, 0], [42, 6], [56, 6], [72, -5], [88, 0], [100, 0]], ph) * RAD,
+                (R2 - R1) + kf([[0, 0], [25, 0], [42, -6], [58, 16], [72, 16], [90, 0], [100, 0]], ph) * RAD, B0];
+      };
+      const D = { cur: [R1, R2 - R1, B0], tg: [R1, R2 - R1, B0], on: false, raf: 0, last: 0 };
+      const dig = (now) => {
+        D.raf = requestAnimationFrame(dig);
+        const dt = Math.min(100, now - D.last || 16.7); D.last = now;
+        if (!D.on) D.tg = idle();
+        let rest = true;
+        for (let i = 0; i < 3; i++) {
+          const vm = VMAX[i] * RAD / 1000;
+          glide(D.cur, i, D.tg[i], dt, vm, vm / 220, 0.009);
+          if (Math.abs(D.tg[i] - D.cur[i]) > 0.5 * RAD) rest = false;
+        }
+        if (!D.on && rest) {                                  // back in step with the idle loop: hand over
+          cancelAnimationFrame(D.raf); D.raf = 0;
+          boom.style.transform = stick.style.transform = bucket.style.transform = '';
+          art.classList.remove('aim-dig'); lock();
+          return;
+        }
+        boom.style.transform = `rotate(${((D.cur[0] - R1) * deg).toFixed(2)}deg)`;
+        stick.style.transform = `rotate(${((D.cur[1] - (R2 - R1)) * deg).toFixed(2)}deg)`;
+        bucket.style.transform = `rotate(${((D.cur[2] - B0) * deg).toFixed(2)}deg)`;
+      };
+      const digTo = (p) => {
+        if (!D.on) { D.on = true; if (!art.classList.contains('aim-dig')) D.cur = idle(); art.classList.add('aim-dig'); }
+        D.tg = target(p);
+        if (!D.raf) { D.last = 0; D.raf = requestAnimationFrame(dig); }
       };
       const digOff = () => {
-        if (!art.classList.contains('aim-dig')) return;
-        boom.style.transform = ''; stick.style.transform = '';
-        clearTimeout(digT); digT = setTimeout(() => { art.classList.remove('aim-dig'); lock(); }, 200);
+        if (!D.on) return;
+        D.on = false;
+        if (!D.raf) { D.last = 0; D.raf = requestAnimationFrame(dig); }
       };
       const allOff = () => { cr.on = false; cr.tx = 372; cr.ty = 78; lvOff(); hot(null); digOff(); };
       watch((p) => {
@@ -826,7 +1278,7 @@
           lnl.setAttribute('d', `M${x1} ${y}H${x2}`); lnl.setAttribute('opacity', 1);
           tri.setAttribute('d', `M${x2 + 3} ${y}l7 -4v8z`); tri.setAttribute('opacity', 1);
         } else lvOff();
-        if (z === 'exc') { clearTimeout(digT); art.classList.add('aim-dig'); digTo(p); } else digOff();
+        if (z === 'exc') digTo(p); else digOff();
       }, allOff);
     }
     if (art.querySelector('.pin')) {

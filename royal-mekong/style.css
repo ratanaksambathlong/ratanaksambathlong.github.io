@@ -64,7 +64,7 @@ body {
 #bg .plotfx { opacity: 0; transition: opacity 0.3s ease; }
 #bg .plotfx.on { opacity: 1; }
 #bg .hatchln { transition: stroke-opacity 0.3s ease; }
-#bg .hatchln.on { stroke-opacity: 0.8; }
+#bg .hatchln.on { stroke-opacity: 0.55; }
 #bg .beam { display: none; }   /* car lights: dark mode only */
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #bg .beam { display: inline; } }
 :root[data-theme="dark"] #bg .beam { display: inline; }
@@ -223,6 +223,11 @@ body:not([data-bg="city"]) main { display: flex; flex-direction: column; padding
 .art { margin-top: auto; padding-top: clamp(24px, 4vh, 48px); width: 100%; max-width: 56rem; }
 .art svg { display: block; width: 100%; height: auto; max-height: min(210px, 24vh); }
 .art path, .art rect, .art circle { fill: none; stroke: rgb(var(--ink-rgb)); stroke-opacity: 0.4; stroke-width: var(--sw, 1.2); stroke-linejoin: round; stroke-linecap: round; }
+/* Where two grey lines meet or lie on top of each other (the ground line and a wall, a corner, a rectangle's bottom edge on the ground), translucent strokes
+   stack into a darker spot. Drawn opaque in the colour that 40% ink has over the page, they merge into one even line. The column behind is the plain page colour. */
+@supports (color: color-mix(in srgb, red 40%, blue)) {
+  .art path, .art rect, .art circle { stroke: color-mix(in srgb, rgb(var(--ink-rgb)) 40%, var(--bg)); stroke-opacity: 1; }
+}
 .art .acc { stroke: var(--accent); stroke-opacity: 0.85; }
 .art .dash { stroke-dasharray: 4 5; stroke-linecap: butt; }
 .art .bld { fill: var(--bg); }
@@ -251,7 +256,9 @@ body:not([data-bg="city"]) main { display: flex; flex-direction: column; padding
   .art .hook { animation: art-hook 10s ease-in-out infinite; }
   .art .boom { animation: art-boom 10s ease-in-out infinite; transform-origin: 690px 150px; }
   .art .stick { animation: art-stick 10s ease-in-out infinite; transform-origin: 730px 118px; }
-  .art .arm { stroke: var(--accent); stroke-opacity: 0.85; }   /* the excavator arm is orange only while it moves */
+  .art .arm { stroke: var(--accent); stroke-opacity: 1; }   /* the whole arm is one group at 85%, so the joints do not get darker */
+  .art .boom { opacity: 0.85; }
+  .art .bucket { transform-origin: 752px 146px; }
   .art.off :is(.up, .hang, .fl, .wave, .swing, .cable, .hook, .boom, .stick) { animation-play-state: paused; }
 }
 @keyframes art-up { to { stroke-dashoffset: -36; } }
@@ -273,11 +280,19 @@ body:not([data-bg="city"]) main { display: flex; flex-direction: column; padding
 .art.aim-crane :is(.swing, .cable, .hook) { animation: none; transform: none; }
 .art .peg { opacity: 0; transform: scale(0.4); transform-box: fill-box; transform-origin: center bottom; transition: opacity 0.2s, transform 0.2s; }
 .art .obj.hot .peg { opacity: 1; transform: scale(1); transition: opacity 0.25s var(--pd, 0ms), transform 0.25s var(--pd, 0ms); }
-.art.aim-dig :is(.boom, .stick) { animation: none; transition: transform 0.15s ease-out; }
+.art.aim-dig :is(.boom, .stick, .bucket) { animation: none; transition: none; }
 /* Services: each drawing is a group. Under the pointer it grows a little and turns orange, and its service name is marked */
 .art .obj { transition: transform 0.25s ease; transform-box: fill-box; transform-origin: 50% 100%; }
 .art .obj.hot { transform: scale(1.06); }
 .art .obj.hot > :is(path, rect):not(.acc):not(.fl) { stroke: var(--accent); stroke-opacity: 0.85; }
+@supports (color: color-mix(in srgb, red 85%, blue)) {
+  .art .obj.hot > :is(path, rect):not(.acc):not(.fl) { stroke: color-mix(in srgb, var(--accent) 85%, var(--bg)); stroke-opacity: 1; }
+}
+/* the canal: its outline is part of the ground line (one unbroken path in the drawing), so on hover it does not grow. An orange copy of the banks and floor
+   fades in exactly on top, drawn opaque in the same colour the 85% orange has over the page, so it covers the grey and joins the ground line with no overlap */
+.art .cov { stroke: color-mix(in srgb, var(--accent) 85%, var(--bg)); stroke-opacity: 1; stroke-linecap: butt; opacity: 0; transition: opacity 0.25s ease; }
+.art .obj[data-k="canal"].hot { transform: none; }
+.art .obj.hot > .cov { opacity: 1; }
 .art.aim-bridge .hang { animation: none; }
 .art.aim-canal .wave { animation: none; opacity: 0; }
 .art.l-road .up { stroke-opacity: 1; }
@@ -340,11 +355,11 @@ body:not([data-bg="city"]) main { display: flex; flex-direction: column; padding
   body:not([data-bg="city"]) main { padding-top: clamp(128px, 8vw, 168px); }
 }
 
-/* marks the whole site as unfinished: a small tag beside the logo and name */
+/* marks the whole site as under construction: a small tag beside the logo and name */
 .brand .wip {
-  align-self: stretch; display: flex; align-items: center; text-align: center;   /* as tall as the two-line name */
-  margin-left: 0.9em; padding: 0 0.7em;
-  font-size: 0.6em; font-style: normal; letter-spacing: 0.14em; line-height: 1.3; white-space: nowrap;
+  align-self: stretch; display: flex; align-items: center; text-align: left;   /* as tall as the two-line name */
+  margin-left: 0.9em; padding: 0 0.6em 0 0.7em;   /* a little less on the right: the last letter's spacing is already there */
+  font-size: 0.6em; font-style: normal; letter-spacing: 0.1em; line-height: 1.3; white-space: nowrap;
   color: var(--ink); opacity: 0.8;
   border: 1px solid rgba(var(--ink-rgb), 0.45);
 }
@@ -358,3 +373,68 @@ body:not([data-bg="city"]) main { display: flex; flex-direction: column; padding
 @media (max-width: 400px) {
   .brand { column-gap: 8px; }
 }
+
+/* ==== Plant & Equipment page (equipment.html): drawing stage ==== */
+.eq h1 { font-size: clamp(34px, 5vw, 64px); }
+.bar nav a { white-space: nowrap; }
+@media (min-width: 721px) and (max-width: 1000px) { .bar nav { gap: 6px 16px; margin-right: 4px; } .bar nav a { font-size: 15px; } }
+.eq .eq-lead { margin-top: 14px; max-width: 34em; font-size: clamp(16px, 1.4vw, 19px); line-height: 1.55; color: var(--muted); }
+.eq-wrap { display: grid; grid-template-columns: minmax(190px, 230px) minmax(0, 1fr); gap: clamp(20px, 4vw, 56px); margin-top: clamp(24px, 4vh, 44px); align-items: start; }
+.eq-list { list-style: none; border-bottom: 1px solid rgba(var(--ink-rgb), 0.3); }
+.eq-list button { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 12px; width: 100%; padding: 15px 0; border-top: 1px solid rgba(var(--ink-rgb), 0.3); cursor: pointer; position: relative; font-size: clamp(17px, 1.5vw, 20px); }
+.eq-list button::before { content: ""; position: absolute; left: -14px; top: 0; bottom: 0; width: 3px; background: var(--accent); opacity: 0; transition: opacity 0.2s; }
+.eq-list button[aria-current="true"]::before { opacity: 1; }
+.eq-list button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.eq-list .tot { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 12px; padding: 15px 0; border-top: 1px solid rgba(var(--ink-rgb), 0.3); font-size: clamp(17px, 1.5vw, 20px); }
+.eq-list .tot b { color: var(--ink); }
+.eq-list b { font-weight: 400; font-size: clamp(17px, 1.5vw, 20px); color: var(--muted); }
+.eq-list button[aria-current="true"] b { color: var(--ink); }
+.eq-stage { border: 1px solid rgba(var(--ink-rgb), 0.2); background: var(--bg); position: relative; touch-action: pan-y; }
+.eq-stage svg { display: block; width: 100%; height: auto; }
+.eq-stage .grid path { fill: none; stroke: rgba(var(--ink-rgb), 0.07); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.eq-stage .dim { fill: none; stroke: var(--accent); stroke-opacity: 0.8; stroke-width: 1; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
+.eq-stage .ink { fill: none; stroke: rgba(var(--ink-rgb), 0.45); stroke-width: 1.2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.eq-stage .acc { fill: none; stroke: var(--accent); stroke-opacity: 0.9; stroke-width: 1.2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.eq-stage .gnd { fill: none; stroke: rgba(var(--ink-rgb), 0.35); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.eq-stage figcaption { display: flex; justify-content: space-between; gap: 12px; padding: 12px 16px; border-top: 1px solid rgba(var(--ink-rgb), 0.2); font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.eq-stage figcaption b { font-weight: 400; color: var(--ink); }
+/* the machine's moving parts: one 8 s loop for all of them, moving from the first moment (rest still for reduced motion) */
+.eq-stage :is(.boom, .stick, .spin, .spray, .blade, .lift, .arm, .tip, .gate, .ram, .rod, .pile) { animation-duration: 8s; animation-iteration-count: infinite; }
+.eq-stage .boom { animation-name: eq-boom; animation-timing-function: ease-in-out; transform-origin: 108px 94px; }
+.eq-stage .stick { animation-name: eq-stick; animation-timing-function: ease-in-out; transform-origin: 148px 60px; }
+.eq-stage .spin { animation-name: eq-spin; animation-timing-function: linear; transform-origin: 60px 104px; }
+.eq-stage .spray { animation-name: eq-spray; animation-timing-function: linear; stroke-dasharray: 4 5; }
+.eq-stage .blade { animation-name: eq-blade; animation-timing-function: ease-in-out; transform-origin: 82px 96px; }
+.eq-stage .lift { animation-name: eq-lift; animation-timing-function: ease-in-out; }
+.eq-stage .arm { animation-name: eq-arm; animation-timing-function: ease-in-out; transform-origin: 84px 88px; }
+.eq-stage .tip { animation-name: eq-tip; animation-timing-function: linear; transform-origin: 184px 100px; }
+.eq-stage .gate { animation-name: eq-gate; animation-timing-function: linear; transform-origin: 176px 56px; }
+.eq-stage .ram { animation-name: eq-ram; animation-timing-function: linear; transform-origin: 92px 104px; }
+.eq-stage .rod { animation-name: eq-rod; animation-timing-function: linear; transform-origin: 114px 104px; }
+.eq-stage .pile { animation-name: eq-pile; animation-timing-function: linear; transform-origin: 201px 128px; }
+@keyframes eq-boom { 0%, 100% { transform: rotate(0); } 14% { transform: rotate(6deg); } 38% { transform: rotate(6deg); } 58% { transform: rotate(-5deg); } 80% { transform: rotate(0); } }
+@keyframes eq-stick { 0%, 100% { transform: rotate(0); } 14% { transform: rotate(-6deg); } 36% { transform: rotate(16deg); } 60% { transform: rotate(16deg); } 84% { transform: rotate(0); } }
+@keyframes eq-spin { to { transform: rotate(360deg); } }
+@keyframes eq-spray { to { stroke-dashoffset: -36; } }
+@keyframes eq-blade { 0%, 100% { transform: rotate(0); } 20%, 55% { transform: rotate(7deg); } 80% { transform: rotate(0); } }
+@keyframes eq-lift { 0%, 100% { transform: translateY(0); } 20%, 55% { transform: translateY(-12px); } 80% { transform: translateY(0); } }
+@keyframes eq-arm { 0%, 100% { transform: rotate(0); } 20%, 55% { transform: rotate(-14deg); } 80% { transform: rotate(0); } }
+/* dump truck: the bed tips about its rear hinge, the ram follows it, the tailgate swings open and the load slides out */
+@keyframes eq-tip { 0% { transform: rotate(0.00deg) } 2.5% { transform: rotate(0.65deg) } 5% { transform: rotate(2.46deg) } 7.5% { transform: rotate(5.23deg) } 10% { transform: rotate(8.76deg) } 12.5% { transform: rotate(12.86deg) } 15% { transform: rotate(17.31deg) } 17.5% { transform: rotate(21.93deg) } 20% { transform: rotate(26.50deg) } 22.5% { transform: rotate(30.84deg) } 25% { transform: rotate(34.73deg) } 27.5% { transform: rotate(37.98deg) } 30% { transform: rotate(40.39deg) } 32.5% { transform: rotate(41.76deg) } 35% { transform: rotate(42.00deg) } 37.5% { transform: rotate(42.00deg) } 40% { transform: rotate(42.00deg) } 42.5% { transform: rotate(42.00deg) } 45% { transform: rotate(42.00deg) } 47.5% { transform: rotate(42.00deg) } 50% { transform: rotate(42.00deg) } 52.5% { transform: rotate(42.00deg) } 55% { transform: rotate(42.00deg) } 57.5% { transform: rotate(42.00deg) } 60% { transform: rotate(42.00deg) } 62.5% { transform: rotate(41.96deg) } 65% { transform: rotate(40.66deg) } 67.5% { transform: rotate(37.78deg) } 70% { transform: rotate(33.67deg) } 72.5% { transform: rotate(28.71deg) } 75% { transform: rotate(23.25deg) } 77.5% { transform: rotate(17.64deg) } 80% { transform: rotate(12.24deg) } 82.5% { transform: rotate(7.43deg) } 85% { transform: rotate(3.54deg) } 87.5% { transform: rotate(0.94deg) } 90% { transform: rotate(0.00deg) } 92.5% { transform: rotate(0.00deg) } 95% { transform: rotate(0.00deg) } 97.5% { transform: rotate(0.00deg) } 100% { transform: rotate(0.00deg) } }
+@keyframes eq-ram { 0% { transform: rotate(-169.70deg) } 2.5% { transform: rotate(-166.48deg) } 5% { transform: rotate(-157.90deg) } 7.5% { transform: rotate(-146.24deg) } 10% { transform: rotate(-134.05deg) } 12.5% { transform: rotate(-123.10deg) } 15% { transform: rotate(-113.94deg) } 17.5% { transform: rotate(-106.45deg) } 20% { transform: rotate(-100.35deg) } 22.5% { transform: rotate(-95.38deg) } 25% { transform: rotate(-91.41deg) } 27.5% { transform: rotate(-88.34deg) } 30% { transform: rotate(-86.20deg) } 32.5% { transform: rotate(-85.02deg) } 35% { transform: rotate(-84.82deg) } 37.5% { transform: rotate(-84.82deg) } 40% { transform: rotate(-84.82deg) } 42.5% { transform: rotate(-84.82deg) } 45% { transform: rotate(-84.82deg) } 47.5% { transform: rotate(-84.82deg) } 50% { transform: rotate(-84.82deg) } 52.5% { transform: rotate(-84.82deg) } 55% { transform: rotate(-84.82deg) } 57.5% { transform: rotate(-84.82deg) } 60% { transform: rotate(-84.82deg) } 62.5% { transform: rotate(-84.85deg) } 65% { transform: rotate(-85.97deg) } 67.5% { transform: rotate(-88.53deg) } 70% { transform: rotate(-92.45deg) } 72.5% { transform: rotate(-97.74deg) } 75% { transform: rotate(-104.58deg) } 77.5% { transform: rotate(-113.35deg) } 80% { transform: rotate(-124.56deg) } 82.5% { transform: rotate(-138.32deg) } 85% { transform: rotate(-153.13deg) } 87.5% { transform: rotate(-165.03deg) } 90% { transform: rotate(-169.70deg) } 92.5% { transform: rotate(-169.70deg) } 95% { transform: rotate(-169.70deg) } 97.5% { transform: rotate(-169.70deg) } 100% { transform: rotate(-169.70deg) } }
+@keyframes eq-rod { 0% { transform: scaleX(0.0045) } 2.5% { transform: scaleX(0.0077) } 5% { transform: scaleX(0.0204) } 7.5% { transform: scaleX(0.0487) } 10% { transform: scaleX(0.0966) } 12.5% { transform: scaleX(0.1632) } 15% { transform: scaleX(0.2436) } 17.5% { transform: scaleX(0.3320) } 20% { transform: scaleX(0.4222) } 22.5% { transform: scaleX(0.5089) } 25% { transform: scaleX(0.5871) } 27.5% { transform: scaleX(0.6523) } 30% { transform: scaleX(0.7006) } 32.5% { transform: scaleX(0.7279) } 35% { transform: scaleX(0.7326) } 37.5% { transform: scaleX(0.7326) } 40% { transform: scaleX(0.7326) } 42.5% { transform: scaleX(0.7326) } 45% { transform: scaleX(0.7326) } 47.5% { transform: scaleX(0.7326) } 50% { transform: scaleX(0.7326) } 52.5% { transform: scaleX(0.7326) } 55% { transform: scaleX(0.7326) } 57.5% { transform: scaleX(0.7326) } 60% { transform: scaleX(0.7326) } 62.5% { transform: scaleX(0.7318) } 65% { transform: scaleX(0.7059) } 67.5% { transform: scaleX(0.6482) } 70% { transform: scaleX(0.5659) } 72.5% { transform: scaleX(0.4663) } 75% { transform: scaleX(0.3578) } 77.5% { transform: scaleX(0.2498) } 80% { transform: scaleX(0.1527) } 82.5% { transform: scaleX(0.0772) } 85% { transform: scaleX(0.0302) } 87.5% { transform: scaleX(0.0095) } 90% { transform: scaleX(0.0045) } 92.5% { transform: scaleX(0.0045) } 95% { transform: scaleX(0.0045) } 97.5% { transform: scaleX(0.0045) } 100% { transform: scaleX(0.0045) } }
+@keyframes eq-gate { 0% { transform: rotate(0.00deg) } 2.5% { transform: rotate(0.00deg) } 5% { transform: rotate(0.00deg) } 7.5% { transform: rotate(0.00deg) } 10% { transform: rotate(0.00deg) } 12.5% { transform: rotate(0.00deg) } 15% { transform: rotate(0.00deg) } 17.5% { transform: rotate(0.00deg) } 20% { transform: rotate(-1.10deg) } 22.5% { transform: rotate(-5.00deg) } 25% { transform: rotate(-10.75deg) } 27.5% { transform: rotate(-17.33deg) } 30% { transform: rotate(-23.70deg) } 32.5% { transform: rotate(-28.84deg) } 35% { transform: rotate(-31.71deg) } 37.5% { transform: rotate(-32.00deg) } 40% { transform: rotate(-32.00deg) } 42.5% { transform: rotate(-32.00deg) } 45% { transform: rotate(-32.00deg) } 47.5% { transform: rotate(-32.00deg) } 50% { transform: rotate(-32.00deg) } 52.5% { transform: rotate(-32.00deg) } 55% { transform: rotate(-32.00deg) } 57.5% { transform: rotate(-32.00deg) } 60% { transform: rotate(-32.00deg) } 62.5% { transform: rotate(-32.00deg) } 65% { transform: rotate(-32.00deg) } 67.5% { transform: rotate(-30.98deg) } 70% { transform: rotate(-25.66deg) } 72.5% { transform: rotate(-17.71deg) } 75% { transform: rotate(-9.33deg) } 77.5% { transform: rotate(-2.70deg) } 80% { transform: rotate(0.00deg) } 82.5% { transform: rotate(0.00deg) } 85% { transform: rotate(0.00deg) } 87.5% { transform: rotate(0.00deg) } 90% { transform: rotate(0.00deg) } 92.5% { transform: rotate(0.00deg) } 95% { transform: rotate(0.00deg) } 97.5% { transform: rotate(0.00deg) } 100% { transform: rotate(0.00deg) } }
+@keyframes eq-pile { 0% { transform: scale(0.001, 0.001); opacity: 1.00 } 2.5% { transform: scale(0.001, 0.001); opacity: 1.00 } 5% { transform: scale(0.001, 0.001); opacity: 1.00 } 7.5% { transform: scale(0.001, 0.001); opacity: 1.00 } 10% { transform: scale(0.001, 0.001); opacity: 1.00 } 12.5% { transform: scale(0.001, 0.001); opacity: 1.00 } 15% { transform: scale(0.001, 0.001); opacity: 1.00 } 17.5% { transform: scale(0.001, 0.001); opacity: 1.00 } 20% { transform: scale(0.001, 0.001); opacity: 1.00 } 22.5% { transform: scale(0.001, 0.001); opacity: 1.00 } 25% { transform: scale(0.001, 0.001); opacity: 1.00 } 27.5% { transform: scale(0.001, 0.001); opacity: 1.00 } 30% { transform: scale(0.001, 0.001); opacity: 1.00 } 32.5% { transform: scale(0.022, 0.022); opacity: 1.00 } 35% { transform: scale(0.084, 0.084); opacity: 1.00 } 37.5% { transform: scale(0.177, 0.177); opacity: 1.00 } 40% { transform: scale(0.292, 0.292); opacity: 1.00 } 42.5% { transform: scale(0.420, 0.420); opacity: 1.00 } 45% { transform: scale(0.553, 0.553); opacity: 1.00 } 47.5% { transform: scale(0.684, 0.684); opacity: 1.00 } 50% { transform: scale(0.802, 0.802); opacity: 1.00 } 52.5% { transform: scale(0.899, 0.899); opacity: 1.00 } 55% { transform: scale(0.968, 0.968); opacity: 1.00 } 57.5% { transform: scale(0.999, 0.999); opacity: 1.00 } 60% { transform: scale(1.000, 1.000); opacity: 1.00 } 62.5% { transform: scale(1.000, 1.000); opacity: 1.00 } 65% { transform: scale(1.000, 1.000); opacity: 1.00 } 67.5% { transform: scale(1.000, 1.000); opacity: 1.00 } 70% { transform: scale(1.000, 1.000); opacity: 1.00 } 72.5% { transform: scale(1.000, 1.000); opacity: 1.00 } 75% { transform: scale(1.000, 1.000); opacity: 1.00 } 77.5% { transform: scale(1.000, 1.000); opacity: 1.00 } 80% { transform: scale(1.000, 1.000); opacity: 1.00 } 82.5% { transform: scale(1.000, 1.000); opacity: 1.00 } 85% { transform: scale(1.000, 1.000); opacity: 1.00 } 87.5% { transform: scale(1.000, 1.000); opacity: 1.00 } 90% { transform: scale(1.000, 1.000); opacity: 1.00 } 92.5% { transform: scale(1.000, 1.000); opacity: 1.00 } 95% { transform: scale(1.000, 1.000); opacity: 0.71 } 97.5% { transform: scale(1.000, 1.000); opacity: 0.36 } 100% { transform: scale(1.000, 1.000); opacity: 0.00 } }
+@media (prefers-reduced-motion: reduce) { .eq-stage :is(.boom, .stick, .spin, .spray, .blade, .lift, .arm, .tip, .gate, .ram, .rod, .pile) { animation: none; } .eq-stage .pile { opacity: 0; } }
+@media (max-width: 1180px) { .eq-wrap { grid-template-columns: 1fr; } .eq-list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 20px; } }
+/* ==== end Plant & Equipment ==== */
+
+/* ==== Text is not for copying (contact details stay copyable) ==== */
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.copy, .copy *, a[href^="mailto:"], a[href^="tel:"] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+.copy .map { -webkit-user-select: none; user-select: none; }
+/* contact details are links: phone, email, and the address opens the map; they look like the text around them, with a thin underline */
+.rows .ct { display: inline-block; padding: 8px 0; margin: -8px 0; color: inherit; text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.rows .ct:hover, .rows .ct:focus-visible { text-decoration-color: var(--accent); }
+.rows .ct:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+/* ==== end text is not for copying ==== */

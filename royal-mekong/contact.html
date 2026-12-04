@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Contact · Royal Mekong Construction &amp; Development</title>
 <meta name="description" content="How to reach Royal Mekong Construction &amp; Development, Phnom Penh.">
@@ -15,20 +17,28 @@
     const t = localStorage.getItem('theme');
     if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   } catch (e) {}
+  // hide the page if another site shows it in a frame; no right-click menu or drag on pictures
+  (function () {
+    if (window.top !== window.self) document.documentElement.style.display = 'none';
+    var pic = function (e) { if (e.target && e.target.tagName === 'IMG') e.preventDefault(); };
+    document.addEventListener('contextmenu', pic);
+    document.addEventListener('dragstart', pic);
+  })();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Didact+Gothic&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=22">
 </head>
 <body data-bg="location">
 <svg id="bg" aria-hidden="true" focusable="false"></svg>
 <header class="bar">
-  <a class="brand" href="index.html"><svg class="logo" viewBox="18 5.08 188 121.92" aria-hidden="true"><path class="n" d="M18 127 L92.28 15.63 A23.7 23.7 0 0 1 131.72 15.63 L206 127 L121.38 47.47 A13.7 13.7 0 0 0 102.62 47.47 Z"/><path fill="#F77B1B" d="M18 127 L104.96 64.8 A12.1 12.1 0 0 1 119.04 64.8 L206 127 L118.86 98.24 A21.9 21.9 0 0 0 105.14 98.24 Z"/></svg><span class="name"><b>Royal Mekong</b><i>Construction &amp; Development</i></span><small class="wip">Work in <br>progress</small></a>
+  <a class="brand" href="index.html"><svg class="logo" viewBox="18 5.08 188 121.92" aria-hidden="true"><path class="n" d="M18 127 L92.28 15.63 A23.7 23.7 0 0 1 131.72 15.63 L206 127 L121.38 47.47 A13.7 13.7 0 0 0 102.62 47.47 Z"/><path fill="#F77B1B" d="M18 127 L104.96 64.8 A12.1 12.1 0 0 1 119.04 64.8 L206 127 L118.86 98.24 A21.9 21.9 0 0 0 105.14 98.24 Z"/></svg><span class="name"><b>Royal Mekong</b><i>Construction &amp; Development</i></span><small class="wip">Under <br>construction</small></a>
   <nav id="menu" aria-label="Main">
     <a href="index.html">Home</a>
     <a href="about.html">About</a>
     <a href="services.html">Services</a>
+    <a href="equipment.html">Plant &amp; Equipment</a>
     <a href="contact.html" aria-current="page">Contact</a>
   </nav>
   <button class="icon theme" id="theme" type="button" aria-label="Switch to dark mode">
@@ -42,9 +52,9 @@
 <main>
   <h1>Contact</h1>
   <dl class="rows">
-    <div><dt>Address</dt><dd><address>No. 81, Street 315, Sangkat Boeung Kak II<br>Khan Toul Kork, Phnom Penh<br>Cambodia</address><a class="map" data-map href="https://maps.app.goo.gl/sTkm567DmCKXRZJT7" target="_blank" rel="noopener">View on Google Maps</a></dd></div>
-    <div><dt>Phone</dt><dd>+855 78 551 265</dd></div>
-    <div><dt>Email</dt><dd>rmcd_royal@yahoo.com</dd></div>
+    <div><dt>Address</dt><dd class="copy"><a class="ct" data-map href="https://maps.app.goo.gl/sTkm567DmCKXRZJT7" target="_blank" rel="noopener"><address>No. 81, Street 315, Sangkat Boeung Kak II<br>Khan Toul Kork, Phnom Penh<br>Cambodia</address></a></dd></div>
+    <div><dt>Phone</dt><dd class="copy"><a class="ct" href="tel:+85578551265">+855 78 551 265</a></dd></div>
+    <div><dt>Email</dt><dd class="copy"><a class="ct" href="mailto:rmcd_royal@yahoo.com">rmcd_royal@yahoo.com</a></dd></div>
     <div><dt>Hours</dt><dd>Monday to Friday<br>7:30 to 11:30<br>12:30 to 16:30<br>Saturday, 7:30 to 11:30<br>Closed on the last Saturday of each month</dd></div>
   </dl>
 <div class="art" aria-hidden="true"><svg viewBox="0 0 800 220" preserveAspectRatio="xMinYMax meet" focusable="false">
@@ -63,6 +73,6 @@
 <a class="pin" href="https://maps.app.goo.gl/sTkm567DmCKXRZJT7" target="_blank" rel="noopener"><rect class="hit" x="660" y="106" width="40" height="52"/><circle class="acc ring" cx="680" cy="148" r="10"/><path class="solid" d="M680 148L672 132A9 9 0 1 1 688 132Z"/><circle class="hole" cx="680" cy="124" r="3"/></a></g>
 </svg></div>
 </main>
-<script src="script.js?v=20"></script>
+<script src="script.js?v=22"></script>
 </body>
 </html>

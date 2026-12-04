@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Off the map · Long Ratanaksambath</title>
 <meta name="robots" content="noindex">
@@ -16,6 +18,13 @@
     const t = localStorage.getItem('theme');
     if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   } catch (e) {}
+  // hide the page if another site shows it in a frame; no right-click menu or drag on pictures
+  (function () {
+    if (window.top !== window.self) document.documentElement.style.display = 'none';
+    var pic = function (e) { if (e.target && e.target.tagName === 'IMG') e.preventDefault(); };
+    document.addEventListener('contextmenu', pic);
+    document.addEventListener('dragstart', pic);
+  })();
 </script>
 <style>
   :root { --bg: #fff; --ink: #000; --muted: #5c5c5c; --faint: #9a9a9a; --line: 0, 0, 0; color-scheme: light; }
@@ -30,6 +39,10 @@
     font-family: "Century Gothic", "Didact Gothic", "Avenir Next", Arial, sans-serif;
     overflow: hidden;
     -webkit-font-smoothing: antialiased;
+    /* the text is not for copying: no selection highlight, no tap flash, no long-press menu */
+    -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
   }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
   main { position: fixed; left: clamp(16px, 6vw, 96px); right: 16px; bottom: clamp(32px, 10vh, 120px); }
