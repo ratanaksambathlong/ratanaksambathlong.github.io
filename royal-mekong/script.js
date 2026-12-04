@@ -994,8 +994,8 @@
     if (!scene) return;
     if (scene.ring) scene.ring(now);
     if (skip === 2 && (parity ^= 1)) return;
-    // after a minute untouched, about 30 fps is enough and saves battery
-    if (now - last < (now - lastInput > 60000 ? 30 : 0)) return;
+    // the home page (the front of the house) always runs at the display's full rate; the other pages drop to about 30 fps after a minute untouched, which saves battery
+    if (kind !== 'city' && now - last < (now - lastInput > 60000 ? 30 : 0)) return;
     const dt = Math.min(100, now - last || 16.7);
     last = now;
     // the pointer only steers the drawing while it is fully over the drawing: over the text column, the header or the
