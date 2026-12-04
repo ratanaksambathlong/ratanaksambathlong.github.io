@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Long Ratanaksambath</title>
 <meta name="description" content="Long Ratanaksambath">
@@ -34,6 +35,13 @@
     const t = localStorage.getItem('theme');
     if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   } catch (e) {}
+  // hide the page if another site shows it in a frame; no right-click menu or drag on pictures
+  (function () {
+    if (window.top !== window.self) document.documentElement.style.display = 'none';
+    var pic = function (e) { if (e.target && e.target.tagName === 'IMG') e.preventDefault(); };
+    document.addEventListener('contextmenu', pic);
+    document.addEventListener('dragstart', pic);
+  })();
 </script>
 <script type="application/ld+json">
 {
@@ -98,7 +106,11 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+    /* the text is not for copying: no selection highlight, no long-press menu (the email link stays copyable) */
+    -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none;
   }
+  a[href^="mailto:"], a[href^="tel:"] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
   canvas {
     position: fixed; inset: 0;
     width: 100%; height: 100%;

@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Services · Royal Mekong Construction &amp; Development</title>
 <meta name="description" content="Services offered by Royal Mekong Construction &amp; Development: roads, bridges, buildings, and irrigation and drainage works.">
@@ -15,20 +17,28 @@
     const t = localStorage.getItem('theme');
     if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   } catch (e) {}
+  // hide the page if another site shows it in a frame; no right-click menu or drag on pictures
+  (function () {
+    if (window.top !== window.self) document.documentElement.style.display = 'none';
+    var pic = function (e) { if (e.target && e.target.tagName === 'IMG') e.preventDefault(); };
+    document.addEventListener('contextmenu', pic);
+    document.addEventListener('dragstart', pic);
+  })();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Didact+Gothic&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=22">
 </head>
-<body data-bg="siteplan">
+<body data-bg="zones">
 <svg id="bg" aria-hidden="true" focusable="false"></svg>
 <header class="bar">
-  <a class="brand" href="index.html"><svg class="logo" viewBox="18 5.08 188 121.92" aria-hidden="true"><path class="n" d="M18 127 L92.28 15.63 A23.7 23.7 0 0 1 131.72 15.63 L206 127 L121.38 47.47 A13.7 13.7 0 0 0 102.62 47.47 Z"/><path fill="#F77B1B" d="M18 127 L104.96 64.8 A12.1 12.1 0 0 1 119.04 64.8 L206 127 L118.86 98.24 A21.9 21.9 0 0 0 105.14 98.24 Z"/></svg><span class="name"><b>Royal Mekong</b><i>Construction &amp; Development</i></span><small class="wip">Work in <br>progress</small></a>
+  <a class="brand" href="index.html"><svg class="logo" viewBox="18 5.08 188 121.92" aria-hidden="true"><path class="n" d="M18 127 L92.28 15.63 A23.7 23.7 0 0 1 131.72 15.63 L206 127 L121.38 47.47 A13.7 13.7 0 0 0 102.62 47.47 Z"/><path fill="#F77B1B" d="M18 127 L104.96 64.8 A12.1 12.1 0 0 1 119.04 64.8 L206 127 L118.86 98.24 A21.9 21.9 0 0 0 105.14 98.24 Z"/></svg><span class="name"><b>Royal Mekong</b><i>Construction &amp; Development</i></span><small class="wip">Under <br>construction</small></a>
   <nav id="menu" aria-label="Main">
     <a href="index.html">Home</a>
     <a href="about.html">About</a>
     <a href="services.html" aria-current="page">Services</a>
+    <a href="equipment.html">Plant &amp; Equipment</a>
     <a href="contact.html">Contact</a>
   </nav>
   <button class="icon theme" id="theme" type="button" aria-label="Switch to dark mode">
@@ -49,7 +59,7 @@
   </ul>
 <div class="art" aria-hidden="true"><svg viewBox="0 0 800 220" preserveAspectRatio="xMinYMax meet" focusable="false">
 <defs><clipPath id="canal"><path d="M632 180L653 207H747L768 180Z"/></clipPath></defs>
-<path class="ink" d="M0 180H630M770 180H800"/>
+<path class="ink" d="M0 180H630L652 208H748L770 180H800"/>
 <g class="obj" data-k="road"><path class="ink" d="M50 180L92 96H108L150 180"/>
 <path class="acc dash up" d="M100 180V96"/></g>
 <g class="obj" data-k="bridge"><path class="ink" d="M205 150H395M225 150V180M375 150V180M225 180Q300 40 375 180"/>
@@ -58,10 +68,10 @@
 <path class="acc hang" style="--d:2s" d="M340 150V130"/></g>
 <g class="obj" data-k="bld"><rect class="fl" style="--d:0.0s" x="440" y="156" width="100" height="24"/><rect class="fl" style="--d:0.7s" x="440" y="132" width="100" height="24"/><rect class="fl" style="--d:1.4s" x="440" y="108" width="100" height="24"/><rect class="fl" style="--d:2.1s" x="440" y="84" width="100" height="24"/><rect class="fl" style="--d:2.8s" x="440" y="60" width="100" height="24"/>
 <path class="ink" d="M440 180V60H540V180M440 156H540M440 132H540M440 108H540M440 84H540M490 60V180"/></g>
-<g class="obj" data-k="canal" style="transform-box:view-box;transform-origin:700px 180px"><path class="ink" d="M630 180L652 208H748L770 180"/>
+<g class="obj" data-k="canal"><path class="acc cov" d="M630 180L652 208H748L770 180"/>
 <g clip-path="url(#canal)"><path class="acc wave" d="M584 194q9-6 18 0t18 0t18 0t18 0t18 0t18 0t18 0t18 0t18 0t18 0t18 0t18 0"/></g></g>
 </svg></div>
 </main>
-<script src="script.js?v=20"></script>
+<script src="script.js?v=22"></script>
 </body>
 </html>
