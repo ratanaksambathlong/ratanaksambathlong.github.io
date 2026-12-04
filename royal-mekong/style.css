@@ -428,7 +428,7 @@ body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
 .copy, .copy *, a[href^="mailto:"], a[href^="tel:"] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 .copy .map { -webkit-user-select: none; user-select: none; }
 /* contact details are links: phone, email, and the address opens the map; they look like the text around them, with a thin underline */
-.rows .ct { display: inline-block; padding: 8px 0; margin: -8px 0; color: inherit; text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.rows .ct { display: inline-block; vertical-align: top; padding: 8px 0; margin: -8px 0; color: inherit; text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 4px; text-decoration-thickness: 1px; }
 .rows .ct:hover, .rows .ct:focus-visible { text-decoration-color: var(--accent); }
 .rows .ct:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 /* ==== end text is not for copying ==== */
