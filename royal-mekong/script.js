@@ -401,12 +401,12 @@
       ['St 584', 10, [[1080, 310], [1441, 454]], [0, 500]],
       ['St 588', 10, [[1022, 375], [1441, 543]], [0, 500]],
       ['St 590', 10, [[970, 438], [1441, 626]], [0, 500]],
-      ['St 329', 10, [[190, 128], [420, 128]], [0, 0]],
-      ['St 327', 10, [[195, 225], [540, 225]], [0, 0]],
-      ['St 325', 10, [[200, 330], [578, 330]], [0, 0]],
-      ['St 323', 10, [[205, 438], [630, 438]], [0, 0]],
-      ['St 321', 10, [[210, 540], [546, 540]], [0, 0]],
-      ['St 319', 10, [[216, 635], [462, 635]], [0, 0]],
+      ['St 329', 10, [[313, 128], [420, 128]], [0, 0]],
+      ['St 327', 10, [[195, 232], [497, 217], [582, 167]], [0, 0]],
+      ['St 325', 10, [[313, 334], [575, 326]], [0, 0]],
+      ['St 323', 10, [[313, 445], [630, 436]], [0, 0]],
+      ['St 321', 10, [[313, 545], [546, 538]], [0, 0]],
+      ['St 319', 10, [[313, 637], [462, 633]], [0, 0]],
       ['Street 1986', 12, [[-300, 604], [222, 576]], [400, 0]]
     ];
     const pw = W - VX, fy = 0.56;
@@ -424,8 +424,24 @@
       const grow = (a, b, d) => { const l = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; return [a[0] + (a[0] - b[0]) / l * d, a[1] + (a[1] - b[1]) / l * d]; };
       if (ext[0]) q = [grow(q[0], q[1], ext[0] * s), ...q];
       if (ext[1]) q = [...q, grow(q[q.length - 1], q[q.length - 2], ext[1] * s)];
-      return { name, w, hw: w / 2, pts: q };
+      return { name, w, hw: w / 2, pts: q, ext };
     });
+    // every street end that stops short of another street (as wide or wider) is taken on to that street's centre line, so the edges meet and nothing stops a few px short
+    for (const rd of roads) for (const i of [0, 1]) {
+      if (rd.ext[i]) continue;                                     // these run off the drawing
+      const P = rd.pts, e = i ? P[P.length - 1] : P[0], n = i ? P[P.length - 2] : P[1], l = Math.hypot(e[0] - n[0], e[1] - n[1]) || 1, d = [(e[0] - n[0]) / l, (e[1] - n[1]) / l];
+      let best = null;
+      for (const q of roads) {
+        if (q === rd || q.hw < rd.hw - 0.01) continue;
+        for (let k = 1; k < q.pts.length; k++) {
+          const a = q.pts[k - 1], b = q.pts[k], sx = b[0] - a[0], sy = b[1] - a[1], den = d[0] * sy - d[1] * sx;
+          if (Math.abs(den) < 1e-9) continue;
+          const t = ((a[0] - e[0]) * sy - (a[1] - e[1]) * sx) / den, u = ((a[0] - e[0]) * d[1] - (a[1] - e[1]) * d[0]) / den;
+          if (t >= 0 && u >= 0 && u <= 1 && (best === null || t < best)) best = t;
+        }
+      }
+      if (best !== null && best < 160 * s) { const f = [e[0] + d[0] * best, e[1] + d[1] * best]; if (i) P.push(f); else P.unshift(f); }
+    }
     const dist = (rd, x, y) => {                                   // distance to a street's centre line, and the way it runs there
       let best = 1e9, ang = 0;
       for (let i = 1; i < rd.pts.length; i++) {
@@ -504,7 +520,7 @@
     el('path', { d: bd, 'stroke-opacity': 0.28 }, art);
 
     // street names, along the streets, where there is room (not near a crossing or the pin)
-    const fs = Math.max(10, Math.min(12, 10 * s)), tags = el('g', { 'fill-opacity': 0.5, 'font-size': r1(fs), 'letter-spacing': 0.4 }, L.mid);
+    const fs = Math.max(10, Math.min(12, 10 * s)), tags = el('g', { 'fill-opacity': 0.5, 'font-size': r1(fs), 'letter-spacing': 0.4 }, L.mid), nameSegs = [];
     for (const rd of roads) {
       const tl = rd.name.length * fs * 0.6, run = [];
       for (let i = 1; i < rd.pts.length; i++) {
@@ -523,6 +539,8 @@
         let a = p[2] * 180 / Math.PI; if (a > 90) a -= 180; if (a <= -90) a += 180;
         const t = el('text', { x: 0, y: rd.w >= 18 ? r1(rd.hw * 0.5) : -1.2, 'text-anchor': 'middle', 'dominant-baseline': 'central', class: 'st', transform: `translate(${r1(p[0])} ${r1(p[1])}) rotate(${r1(a)})` }, tags);
         t.textContent = rd.name;
+        const ca = Math.cos(a * Math.PI / 180) * tl / 2, sa = Math.sin(a * Math.PI / 180) * tl / 2;
+        nameSegs.push([p[0] - ca, p[1] - sa, p[0] + ca, p[1] + sa]);
       }
     }
 
@@ -568,21 +586,54 @@
     const hitBox = el('rect', { class: 'hit' }, m);
     el('path', { d: `M${r1(cm)} ${r1(cy)}L${r1(cm - 4.9)} ${r1(cy - 9.5)}A5.5 5.5 0 1 1 ${r1(cm + 4.9)} ${r1(cy - 9.5)}Z`, class: 'solid' }, m);
     el('circle', { cx: r1(cm), cy: r1(hole), r: 2, class: 'hole' }, m);
-    const t = el('text', { 'dominant-baseline': 'central', 'fill-opacity': 0.85, class: 'lbl' }, m);
+    const t = el('text', { 'dominant-baseline': 'central', 'fill-opacity': 0.85 }, m);
     t.textContent = 'Head office';
-    // the label sits beside the pin head, and moves up (or sideways) just far enough to clear the plot's outline by a few px
-    const bb = t.getBBox(), lw = bb.width * ps, lh = Math.max(bb.height * 0.75, 12) * ps, left = cm + 12 * ps + lw > W - 16;
-    const clear = (dx, dy) => {                                    // is the label box at this offset clear of the plot? (separating axis, 5 px margin)
-      const x0 = left ? cm - 12 * ps - lw + dx : cm + 12 * ps + dx, y0 = cy - 12 * ps + dy - lh / 2;
-      const lab = { cx: x0 + lw / 2, cy: y0 + lh / 2, r: Math.hypot(lw, lh) / 2, pts: [[x0 - 5, y0 - 5], [x0 + lw + 5, y0 - 5], [x0 + lw + 5, y0 + lh + 5], [x0 - 5, y0 + lh + 5]] };
-      return !hit({ ...lab, pts: lab.pts }, { ...pin, r: pin.r + 8 });
-    };
-    let dx = 0, dy = 0;
-    for (let d = 0; d <= 120; d++) {
-      if (clear(0, -d)) { dy = -d; break; }
-      if (clear(left ? -d : d, 0)) { dx = left ? -d : d; break; }
+    // Label placement, the usual map way: a point label goes in clear space, beside its symbol and preferably to the upper right, and never over other linework or labels.
+    // A halo that knocks the lines out is only the fallback when no clear spot exists. All the linework is gathered as segments and each candidate box is tested against it.
+    const segs = nameSegs.slice();
+    for (const rd of roads) {
+      const P = rd.pts, n = P.length;
+      for (const off of rd.w >= 18 ? [-rd.hw, 0, rd.hw] : [-rd.hw, rd.hw]) {
+        let prev = null;
+        for (let i = 0; i < n; i++) {
+          const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, q = [P[i][0] - (b[1] - a[1]) / l * off, P[i][1] + (b[0] - a[0]) / l * off];
+          if (prev) segs.push([prev[0], prev[1], q[0], q[1]]);
+          prev = q;
+        }
+      }
     }
-    const lx = cm + (left ? -12 * ps : 12 * ps) + dx, ly = cy - 12 * ps + dy;
+    for (const b of blds.concat([pin])) for (let i = 0; i < b.pts.length; i++) { const a = b.pts[i], c = b.pts[(i + 1) % b.pts.length]; segs.push([a[0], a[1], c[0], c[1]]); }
+    const bb = t.getBBox(), lw = bb.width * ps, lh = Math.max(bb.height * 0.75, 12) * ps, hx = cm, hy = cy - 12 * ps, bar = document.querySelector('.bar'), topY = bar ? bar.offsetHeight + 8 : 8;
+    const hitsBox = (x0, y0, mg) => {                              // how many segments touch the box (grown by mg)? Liang-Barsky clip of each segment against it
+      const X0 = x0 - mg, Y0 = y0 - mg, X1 = x0 + lw + mg, Y1 = y0 + lh + mg;
+      let c = 0;
+      for (const [ax, ay, bx, by] of segs) {
+        let t0 = 0, t1 = 1; const dx = bx - ax, dy = by - ay;
+        for (const [pp, qq] of [[-dx, ax - X0], [dx, X1 - ax], [-dy, ay - Y0], [dy, Y1 - ay]]) {
+          if (Math.abs(pp) < 1e-9) { if (qq < 0) { t0 = 2; break; } }
+          else { const r = qq / pp; if (pp < 0) { if (r > t1) { t0 = 2; break; } if (r > t0) t0 = r; } else { if (r < t0) { t0 = 2; break; } if (r < t1) t1 = r; } }
+        }
+        if (t0 <= t1) c++;
+      }
+      return c;
+    };
+    const cand = [];
+    for (let r = 0; r <= 190; r += 3) for (const deg of [0, -25, 25, -50, 50, -75, 75, -100, 100, 180, 155, -155, 130, -130, 90, -90]) {
+      const th = deg * Math.PI / 180, right = Math.abs(deg) <= 100;
+      const x0 = right ? hx + 12 * ps + Math.max(0, r * Math.cos(th)) : hx - 12 * ps - lw + Math.min(0, r * Math.cos(th)), y0 = hy + r * Math.sin(th) - lh / 2;
+      if (x0 < VX + 8 || x0 + lw > W - 8 || y0 < topY || y0 + lh > H - 8) continue;
+      cand.push({ x0, y0, right, r, hits: hitsBox(x0, y0, 4) });
+    }
+    const free = cand.filter(c => !c.hits).sort((u, v) => u.r - v.r), beside = cand.filter(c => c.r <= 24).sort((u, v) => u.hits - v.hits || u.r - v.r);   // a clear spot (nearest first), else the least crossed spot right beside the pin
+    const pick = free[0] || beside[0] || { x0: hx + 12 * ps, y0: hy - lh / 2, right: true, r: 0, hits: 1 };
+    if (pick.hits) { t.setAttribute('class', 'lbl'); t.style.strokeWidth = '2.5px'; }   // no clear spot at all: fall back to a slim halo
+    const left = !pick.right, lx = left ? pick.x0 + lw : pick.x0, ly = pick.y0 + lh / 2;
+    if (!pick.hits && pick.r > 24) {                                // the clear spot is some way off: a hairline leader joins the label to the pin head (the usual callout)
+      const nx = Math.max(pick.x0, Math.min(hx, pick.x0 + lw)), ny = Math.max(pick.y0, Math.min(hy, pick.y0 + lh)), dl = Math.hypot(nx - hx, ny - hy) || 1;
+      const ux = (nx - hx) / dl, uy = (ny - hy) / dl, sx = hx + ux * 8 * ps, sy = hy + uy * 8 * ps, ex = nx - ux * 4, ey = ny - uy * 4;
+      const loc = (x, y) => r1(cm + (x - cm) / ps) + ' ' + r1(cy + (y - cy) / ps);
+      el('path', { d: `M${loc(sx, sy)}L${loc(ex, ey)}`, class: 'ink', 'stroke-opacity': 0.6, 'vector-effect': 'non-scaling-stroke' }, m);
+    }
     t.setAttribute('x', r1(cm + (lx - cm) / ps)); t.setAttribute('y', r1(cy + (ly - cy) / ps));
     t.setAttribute('text-anchor', left ? 'end' : 'start');
     const hx0 = Math.min(cm - 14, cm + (Math.min(lx, left ? lx - lw : lx) - cm) / ps), hx1 = Math.max(cm + 14, cm + (Math.max(lx + (left ? 0 : lw), lx) - cm) / ps), hy0 = Math.min(cy - 20, cy + (ly - lh / 2 - cy) / ps);
