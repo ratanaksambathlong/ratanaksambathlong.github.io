@@ -22,10 +22,10 @@
   };
   const seg = (x1, y1, x2, y2) => `M${r1(x1)} ${r1(y1)}L${r1(x2)} ${r1(y2)}`;
   // dark mode: every car gets a warm glow and a headlight beam (hidden by CSS in light mode)
-  const lights = (L, len, hw, rad) => {
+  const lights = (L, len, hw, rad, x0 = 0) => {                  // x0: how far in front of the vehicle's centre the beam starts (the front of the vehicle)
     const g = el('g', { class: 'beam' }, L.mid);
     if (rad) el('circle', { r: rad, fill: 'url(#halog)' }, g);
-    el('path', { d: `M0 0L${len} ${-hw}L${len} ${hw}Z`, fill: 'url(#beamg)' }, g);
+    el('path', { d: `M${r1(x0)} 0L${r1(x0 + len)} ${-hw}L${r1(x0 + len)} ${hw}Z`, fill: 'url(#beamg)' }, g);
     return g;
   };
   const aim = (g, x, y, deg, hidden) => {
@@ -843,9 +843,9 @@
       return g;
     };
     const veh = [
-      { g: truck(false), d: perim * 0.06, v: 0.030 * s, b: lights(L, 18, 4, 0) },
-      { g: truck(false), d: perim * 0.55, v: 0.026 * s, b: lights(L, 18, 4, 0) },
-      { g: truck(true), d: perim * 0.8, v: 0.022 * s, b: lights(L, 18, 4, 0) },
+      { g: truck(false), d: perim * 0.06, v: 0.030 * s, b: lights(L, 26 * s, 5 * s, 0, 13.5 * s * 1.05) },
+      { g: truck(false), d: perim * 0.55, v: 0.026 * s, b: lights(L, 26 * s, 5 * s, 0, 13.5 * s * 1.05) },
+      { g: truck(true), d: perim * 0.8, v: 0.022 * s, b: lights(L, 26 * s, 5 * s, 0, 13.5 * s * 1.05) },
     ];
     const putVeh = c => { const [x, y, a] = onLoop(c.d); aim(c.g, x, y, a); aim(c.b, x, y, a); };
     veh.forEach(putVeh);
