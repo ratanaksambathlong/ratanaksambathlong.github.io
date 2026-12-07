@@ -22,10 +22,10 @@
   };
   const seg = (x1, y1, x2, y2) => `M${r1(x1)} ${r1(y1)}L${r1(x2)} ${r1(y2)}`;
   // dark mode: every car gets a warm glow and a headlight beam (hidden by CSS in light mode)
-  const lights = (L, len, hw, rad) => {
+  const lights = (L, len, hw, rad, x0 = 0) => {                  // x0: how far in front of the vehicle's centre the beam starts (the front of the vehicle)
     const g = el('g', { class: 'beam' }, L.mid);
     if (rad) el('circle', { r: rad, fill: 'url(#halog)' }, g);
-    el('path', { d: `M0 0L${len} ${-hw}L${len} ${hw}Z`, fill: 'url(#beamg)' }, g);
+    el('path', { d: `M${r1(x0)} 0L${r1(x0 + len)} ${-hw}L${r1(x0 + len)} ${hw}Z`, fill: 'url(#beamg)' }, g);
     return g;
   };
   const aim = (g, x, y, deg, hidden) => {
@@ -50,6 +50,7 @@
   // disappears. It keeps its distance: behind another car on the same line it slows down; where two roads cross,
   // the car with the lower number goes first and the other waits a moment. Cars only reappear at the edge of the screen.
   const route = (pts, soft) => {
+    pts = pts.filter((p, i) => i === 0 || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 1e-6);   // a repeated point would give a zero-length piece with no heading
     if (soft) {                                                   // round the corners: each point moves to the average of its neighbours
       pts = pts.map((p, i) => {
         const w = Math.min(soft, i, pts.length - 1 - i);
@@ -376,104 +377,273 @@
     };
   }
 
-  // Services and Contact: site plan seen from above
-  function plan(L, o) {
-    const r = rng(o.seed), y1 = Math.round(H * o.y), xs = o.xs.map(f => Math.round(VX + (W - VX) * f)), rr = 30;
-    const rx = o.round ? xs[xs.length - 1] : null;
-    // blocks between the roads
-    const edge = [VX, ...xs.flatMap(x => [x - 12, x + 12]), W], cols = [];
-    for (let i = 0; i < edge.length; i += 2) cols.push([edge[i], edge[i + 1]]);
-    const bl = [];
-    for (const [a, b] of cols) for (const [c, d] of [[0, y1 - 12], [y1 + 12, H]]) {
-      const x0 = a + 18, x1 = b - 18, ya = c + (c === 0 ? 96 : 18), yb = d - (d >= H ? 10 : 18);
-      if (x1 - x0 < 40 || yb - ya < 30) continue;
-      const nx = Math.max(1, Math.round((x1 - x0) / o.plot)), ny = Math.max(1, Math.round((yb - ya) / (o.plot * 0.8)));
-      const pw = (x1 - x0) / nx, ph = (yb - ya) / ny;
-      for (let p = 0; p < nx; p++) for (let q = 0; q < ny; q++) {
-        const m = 7 + r() * 8, skip = r() < o.empty, jy = r() * 8, jw = r() * 16, jh = r() * 12;
-        if (!skip) bl.push({ bx: x0 + p * pw + m, by: ya + q * ph + m * 0.6 + jy, bw: pw - 2 * m - jw, bh: ph - 2 * m - jh });
+  // Contact: the real streets around the head office (No. 81, Street 315, Toul Kork), drawn by hand as a schematic, not to scale.
+  // Street numbers: the map's own names. Street 317, St 315 and Street 313 run side by side at a diagonal, Street 592 crosses them,
+  // Street 598 runs north to south on the left. Units below are px of a reference view with the head office at 548, 655.
+  function location(L) {
+    const r = rng(4), HO = [548, 655];
+    // [name, width, [points], extend the first / last end by this much]
+    const map = [
+      ['Street 598', 24, [[206, -200], [206, 1255]], [0, 0]],
+      ['Street 317', 22, [[236, 890], [1002, 0]], [0, 900]],
+      ['St 315', 22, [[276, 1055], [1169, 0]], [900, 900]],
+      ['Street 313', 22, [[470, 1020], [1344, 0]], [900, 900]],
+      ['Street 592', 18, [[430, -80], [700, 350], [790, 468], [960, 552], [1290, 695], [1500, 790]], [200, 400]],
+      ['Street 594', 12, [[350, -20], [640, 425]], [300, 0]],
+      ['St 596', 10, [[313, -300], [313, 1255]], [0, 0]],
+      ['Street 307', 14, [[1440, 170], [1310, 450], [1205, 700], [1197, 960]], [300, 300]],
+      ['Street 608', 14, [[560, 1052], [1441, 950]], [0, 500]],
+      ['St 606', 10, [[545, 968], [1441, 872]], [0, 500]],
+      ['Street 604', 10, [[630, 857], [1441, 768]], [0, 500]],
+      ['Street 602', 10, [[705, 750], [1045, 705]], [0, 0]],
+      ['Street 311', 10, [[851, 615], [851, 1055]], [0, 300]],
+      ['St 600', 10, [[830, 612], [1441, 862]], [0, 500]],
+      ['St 580', 10, [[1140, 243], [1441, 364]], [0, 500]],
+      ['St 584', 10, [[1080, 310], [1441, 454]], [0, 500]],
+      ['St 588', 10, [[1022, 375], [1441, 543]], [0, 500]],
+      ['St 590', 10, [[970, 438], [1441, 626]], [0, 500]],
+      ['St 329', 10, [[313, 128], [420, 128]], [0, 0]],
+      ['St 327', 10, [[195, 232], [497, 217], [582, 167]], [0, 0]],
+      ['St 325', 10, [[313, 334], [575, 326]], [0, 0]],
+      ['St 323', 10, [[313, 445], [630, 436]], [0, 0]],
+      ['St 321', 10, [[313, 545], [546, 538]], [0, 0]],
+      ['St 319', 10, [[313, 637], [462, 633]], [0, 0]],
+      ['Street 1986', 12, [[-300, 604], [222, 576]], [400, 0]]
+    ];
+    const pw = W - VX, fy = 0.56;
+    const s = Math.max(0.9, (1 - fy) * H / 400, fy * H / 655, pw / 1441);
+    const fx = Math.min(548 * s / pw, Math.max(1 - 893 * s / pw, 0.5));
+    let ox = VX + pw * fx;
+    const oy = H * fy;
+    // the north to south streets run exactly parallel to the text column's edge line; the nearest one is slid so its edge sits right on that line (never a few px off it)
+    let near = null;
+    for (const [xr, hw] of [[206, 12], [313, 5], [851, 5]]) { const d = ox + (xr - HO[0]) * s - hw - VX; if (d >= -2 * hw && d <= 40 && (near === null || d < near)) near = d; }
+    if (near !== null) ox -= near;
+    const T = p => [ox + (p[0] - HO[0]) * s, oy + (p[1] - HO[1]) * s];
+    const roads = map.map(([name, w, pts, ext]) => {
+      let q = pts.map(T);
+      const grow = (a, b, d) => { const l = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; return [a[0] + (a[0] - b[0]) / l * d, a[1] + (a[1] - b[1]) / l * d]; };
+      if (ext[0]) q = [grow(q[0], q[1], ext[0] * s), ...q];
+      if (ext[1]) q = [...q, grow(q[q.length - 1], q[q.length - 2], ext[1] * s)];
+      return { name, w, hw: w / 2, pts: q, ext };
+    });
+    // every street end that stops short of another street (as wide or wider) is taken on to that street's centre line, so the edges meet and nothing stops a few px short
+    for (const rd of roads) for (const i of [0, 1]) {
+      if (rd.ext[i]) continue;                                     // these run off the drawing
+      const P = rd.pts, e = i ? P[P.length - 1] : P[0], n = i ? P[P.length - 2] : P[1], l = Math.hypot(e[0] - n[0], e[1] - n[1]) || 1, d = [(e[0] - n[0]) / l, (e[1] - n[1]) / l];
+      const onStreet = roads.some(q => {                           // the end is already on a street at least as wide: nothing to join (without this it would run on through that street to the next one)
+        if (q === rd || q.hw < rd.hw - 0.01) return false;
+        for (let k = 1; k < q.pts.length; k++) {
+          const a = q.pts[k - 1], b = q.pts[k], sx = b[0] - a[0], sy = b[1] - a[1], l2 = sx * sx + sy * sy;
+          let u = l2 ? ((e[0] - a[0]) * sx + (e[1] - a[1]) * sy) / l2 : 0; u = u < 0 ? 0 : u > 1 ? 1 : u;
+          if (Math.hypot(a[0] + u * sx - e[0], a[1] + u * sy - e[1]) < q.hw + 2) return true;
+        }
+        return false;
+      });
+      if (onStreet) continue;
+      let best = null;
+      for (const q of roads) {
+        if (q === rd || q.hw < rd.hw - 0.01) continue;
+        for (let k = 1; k < q.pts.length; k++) {
+          const a = q.pts[k - 1], b = q.pts[k], sx = b[0] - a[0], sy = b[1] - a[1], den = d[0] * sy - d[1] * sx;
+          if (Math.abs(den) < 1e-9) continue;
+          const t = ((a[0] - e[0]) * sy - (a[1] - e[1]) * sx) / den, u = ((a[0] - e[0]) * d[1] - (a[1] - e[1]) * d[0]) / den;
+          if (t >= 0 && u >= 0 && u <= 1 && (best === null || t < best)) best = t;
+        }
       }
+      if (best !== null && best < 160 * s) { const f = [e[0] + d[0] * best, e[1] + d[1] * best]; if (i) P.push(f); else P.unshift(f); }
     }
-    let hatch = null, pin = null, hatchLines = null, plotFx = null;
-    if (o.hatch && bl.length > 3) hatch = bl[Math.floor(bl.length / 2)];
-    if (o.pin) {
-      const tx = xs[0] + 130 < W ? xs[0] + 70 : xs[0] - 70, ty = y1 + 60;      // just off the crossroads, the focal point of the drawing
-      let bd = 1e9;
-      for (const b of bl) { const d = Math.hypot(b.bx + b.bw / 2 - tx, b.by + b.bh / 2 - ty); if (d < bd) { bd = d; pin = b; } }
-    }
-    // roads: edges, dashed centre lines, roundabout, zebra crossings
-    const k = Math.sqrt(rr * rr - 144);
-    const cE = xs.map(x => x === rx ? [x - k, x + k] : [x - 12, x + 12]);
-    const cC = xs.map(x => x === rx ? [x - rr - 6, x + rr + 6] : [x - 30, x + 30]);
-    const run = (cuts, y) => { let d = '', s = VX; for (const [a, b] of cuts) { d += seg(s, y, a, y); s = b; } return d + seg(s, y, W, y); };
-    let e = run(cE, y1 - 12) + run(cE, y1 + 12), c = run(cC, y1);
-    for (const x of xs) {
-      const ee = x === rx ? k : 12, cc = x === rx ? rr + 6 : 30;
-      for (const xx of [x - 12, x + 12]) e += seg(xx, 0, xx, y1 - ee) + seg(xx, y1 + ee, xx, H);
-      c += seg(x, 0, x, y1 - cc) + seg(x, y1 + cc, x, H);
-    }
-    if (rx !== null) {
-      const q0 = Math.asin(12 / rr), pc = a => [rx + rr * Math.cos(a), y1 + rr * Math.sin(a)];
-      for (let q = 0; q < 4; q++) {
-        const a = pc(q * Math.PI / 2 + q0), b = pc((q + 1) * Math.PI / 2 - q0);
-        e += `M${r1(a[0])} ${r1(a[1])}A${rr} ${rr} 0 0 1 ${r1(b[0])} ${r1(b[1])}`;
+    const dist = (rd, x, y) => {                                   // distance to a street's centre line, and the way it runs there
+      let best = 1e9, ang = 0;
+      for (let i = 1; i < rd.pts.length; i++) {
+        const a = rd.pts[i - 1], b = rd.pts[i], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+        let t = l2 ? ((x - a[0]) * dx + (y - a[1]) * dy) / l2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const d = Math.hypot(a[0] + t * dx - x, a[1] + t * dy - y);
+        if (d < best) { best = d; ang = Math.atan2(dy, dx); }
       }
-      e += `M${rx - 11} ${y1}a11 11 0 1 0 22 0a11 11 0 1 0 -22 0`;
-    }
-    let z = '';
-    if (o.zebra) {
-      const x1 = xs[0];
-      for (let q = 0; q < 5; q++) {
-        const d = -9 + q * 4.5;
-        z += seg(x1 - 27, y1 + d, x1 - 17, y1 + d) + seg(x1 + 17, y1 + d, x1 + 27, y1 + d) +
-             seg(x1 + d, y1 - 27, x1 + d, y1 - 17) + seg(x1 + d, y1 + 17, x1 + d, y1 + 27);
+      return [best, ang];
+    };
+    const inView = (x, y, m) => x > VX - m && x < W + m && y > -m && y < H + m;
+    // the two edges and the dashed centre line of each street; the narrower street stops where it meets a wider one (equal ones open up)
+    let e = '', c = '';
+    const walk = (rd, off, cut, pad) => {
+      let d = '', pen = false;
+      const P = rd.pts, n = P.length, nm = [];
+      for (let i = 0; i < n; i++) {
+        const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        nm.push([-(b[1] - a[1]) / l, (b[0] - a[0]) / l]);
       }
+      for (let i = 1; i < n; i++) {
+        const len = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]), st = Math.max(1, Math.ceil(len / 2));
+        for (let k = 0; k <= st; k++) {
+          const f = k / st, nx = nm[i - 1][0] + (nm[i][0] - nm[i - 1][0]) * f, ny = nm[i - 1][1] + (nm[i][1] - nm[i - 1][1]) * f, nl = Math.hypot(nx, ny) || 1;
+          const x = P[i - 1][0] + (P[i][0] - P[i - 1][0]) * f + nx / nl * off, y = P[i - 1][1] + (P[i][1] - P[i - 1][1]) * f + ny / nl * off;
+          let ok = inView(x, y, 30);
+          if (ok) for (const q of roads) if (q !== rd && q.hw >= (cut ? 0 : rd.hw - 0.01) && dist(q, x, y)[0] < q.hw + pad) { ok = false; break; }
+          // open the junction: a main road's edge line is left out where a narrower street joins or crosses it, so the two merge into one
+          if (ok && off) for (const q of roads) if (q !== rd && q.hw < rd.hw - 0.01 && dist(q, x, y)[0] < q.hw - 0.3) { ok = false; break; }
+          if (ok) { d += (pen ? 'L' : 'M') + r1(x) + ' ' + r1(y); pen = true; } else pen = false;
+        }
+      }
+      return d;
+    };
+    for (const rd of roads) {
+      e += walk(rd, rd.hw, false, -0.3) + walk(rd, -rd.hw, false, -0.3);
+      if (rd.w >= 18) c += walk(rd, 0, false, 4);
     }
     const art = el('g', { class: 'ink' }, L.art);
     el('path', { d: e, 'stroke-opacity': 0.3 }, art);
     el('path', { d: c, 'stroke-opacity': 0.14, 'stroke-dasharray': '6 6' }, art);
-    el('path', { d: z, 'stroke-opacity': 0.22 }, art);
-    let bd = '';
-    for (const b of bl) if (b !== pin) bd += `M${r1(b.bx)} ${r1(b.by)}h${r1(b.bw)}v${r1(b.bh)}h${-r1(b.bw)}Z`;
-    el('path', { d: bd, 'stroke-opacity': 0.28 }, art);
-    if (hatch) {
-      let d = '';
-      for (let t = -hatch.bh; t < hatch.bw; t += 8) {
-        let xa = hatch.bx + t, ya = hatch.by + hatch.bh, xb = xa + hatch.bh, yb = hatch.by;
-        if (xa < hatch.bx) { ya -= hatch.bx - xa; xa = hatch.bx; }
-        if (xb > hatch.bx + hatch.bw) { yb += xb - (hatch.bx + hatch.bw); xb = hatch.bx + hatch.bw; }
-        if (xa < xb) d += seg(xa, ya, xb, yb);
+
+    // the head office: a plot on the Street 315 frontage, turned to face it
+    const st315 = roads[2], bs = Math.max(1, s), pc = [ox, oy], ang315 = dist(st315, ox, oy)[1];
+    const box = (cx, cy, a, lw, ld) => {
+      const ca = Math.cos(a), sa = Math.sin(a), pts = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => [cx + u * lw / 2 * ca - v * ld / 2 * sa, cy + u * lw / 2 * sa + v * ld / 2 * ca]);
+      return { cx, cy, pts, r: Math.hypot(lw, ld) / 2 };
+    };
+    const pin = box(pc[0], pc[1], ang315, 60 * bs, 34 * bs);
+    const poly = b => 'M' + b.pts.map(p => r1(p[0]) + ' ' + r1(p[1])).join('L') + 'Z';
+    const hit = (a, b) => {                                         // two turned boxes overlap (or nearly)
+      if (Math.hypot(a.cx - b.cx, a.cy - b.cy) > a.r + b.r) return false;
+      for (const [A, B] of [[a, b], [b, a]]) for (let i = 0; i < 4; i++) {
+        const p = A.pts[i], q = A.pts[(i + 1) % 4], nx = q[1] - p[1], ny = p[0] - q[0];
+        let lo = 1e9, hi = -1e9, lo2 = 1e9, hi2 = -1e9;
+        for (const v of A.pts) { const d = v[0] * nx + v[1] * ny; lo = Math.min(lo, d); hi = Math.max(hi, d); }
+        for (const v of B.pts) { const d = v[0] * nx + v[1] * ny; lo2 = Math.min(lo2, d); hi2 = Math.max(hi2, d); }
+        if (hi2 < lo - 6 * Math.hypot(nx, ny) || hi < lo2 - 6 * Math.hypot(nx, ny)) return false;
       }
-      hatchLines = el('path', { d, class: 'acc hatchln', 'stroke-opacity': 0.45 }, L.mid);
-      // the pointer over the plot: a thin orange outline and a very light tint (drawn under the hatch)
-      plotFx = el('g', { class: 'plotfx' }, L.mid);
-      plotFx.appendChild(el('rect', { x: r1(hatch.bx), y: r1(hatch.by), width: r1(hatch.bw), height: r1(hatch.bh), fill: 'var(--accent)', 'fill-opacity': 0.05, stroke: 'none' }, null));
-      plotFx.appendChild(el('rect', { x: r1(hatch.bx), y: r1(hatch.by), width: r1(hatch.bw), height: r1(hatch.bh), class: 'acc', 'stroke-width': 1, 'stroke-opacity': 0.25 }, null));
-      L.mid.insertBefore(plotFx, hatchLines);
+      return true;
+    };
+    // buildings between the streets: each turns to face the nearest street, and stays clear of every street
+    const blds = [pin], G = 50 * bs;
+    for (let gy = -G; gy < H + G; gy += G) for (let gx = VX - G; gx < W + G; gx += G) {
+      const jx = gx + (r() - 0.5) * 14, jy = gy + (r() - 0.5) * 14;
+      let nd = 1e9, na = 0;
+      for (const q of roads) { const [d, a] = dist(q, jx, jy); if (d - q.hw < nd) { nd = d - q.hw; na = a; } }
+      const lw = (22 + r() * 20) * bs, ld = (16 + r() * 12) * bs, skip = r() < (nd > 160 ? 0.7 : 0.22);
+      if (skip || nd > 260) continue;
+      const b = box(jx, jy, na, lw, ld);
+      if (b.pts.some(p => roads.some(q => dist(q, p[0], p[1])[0] < q.hw + 6))) continue;
+      if (roads.some(q => dist(q, jx, jy)[0] < q.hw + 6)) continue;
+      if (blds.some(o => hit(b, o))) continue;
+      blds.push(b);
     }
-    // a few cars: each drives one lane and goes straight on at the crossings; at the roundabout it drives round it
-    // (the way the traffic goes: right-hand lanes, anticlockwise) instead of vanishing
-    const lanes = [], rho = 20, sq = Math.sqrt(rho * rho - 36), TAU = 2 * Math.PI;
-    for (const dir of [1, -1]) {                                   // east on the south lane, west on the north lane
-      const y = y1 + dir * 6, pts = [], A = Math.atan2(6, sq);
-      if (rx === null) dots(pts, dir > 0 ? VX : W + 10, y, dir > 0 ? W + 10 : VX, y);
-      else if (dir > 0) { dots(pts, VX, y, rx - sq, y); arcDots(pts, rx, y1, rho, Math.PI - A, A); dots(pts, rx + sq, y, W + 10, y); }
-      else { dots(pts, W + 10, y, rx + sq, y); arcDots(pts, rx, y1, rho, -A, A - Math.PI); dots(pts, rx - sq, y, VX, y); }
-      lanes.push(route(pts, 8));
+    let bd = '';
+    for (const b of blds) if (b !== pin && b.cx > VX - 40 && b.cx < W + 40) bd += poly(b);
+    el('path', { d: bd, 'stroke-opacity': 0.28 }, art);
+
+    // street names, along the streets, where there is room (not near a crossing or the pin)
+    const fs = Math.max(10, Math.min(12, 10 * s)), tags = el('g', { 'fill-opacity': 0.5, 'font-size': r1(fs), 'letter-spacing': 0.4 }, L.mid), nameSegs = [];
+    for (const rd of roads) {
+      const tl = rd.name.length * fs * 0.6, run = [];
+      for (let i = 1; i < rd.pts.length; i++) {
+        const a = rd.pts[i - 1], b = rd.pts[i], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        for (let u = 0; u < len; u += 8) run.push([a[0] + (b[0] - a[0]) * u / len, a[1] + (b[1] - a[1]) * u / len, Math.atan2(b[1] - a[1], b[0] - a[0])]);
+      }
+      const spots = run.filter(p => inView(p[0], p[1], -tl / 2 - 6) && p[1] > 110 && Math.hypot(p[0] - pc[0], p[1] - pc[1]) > 120 &&
+        roads.every(q => q === rd || dist(q, p[0], p[1])[0] > q.hw + tl * 0.55));
+      const want = rd.w >= 18 ? 2 : 1, got = [];
+      for (let i = 0; i < spots.length && got.length < want; i += 1) {
+        const p = spots[Math.floor((i * 0.5 + (got.length ? 0.5 : 0.28) * spots.length) % spots.length)];
+        if (got.every(g => Math.hypot(g[0] - p[0], g[1] - p[1]) > 260)) got.push(p);
+        if (want === 1) break;
+      }
+      for (const p of got) {
+        let a = p[2] * 180 / Math.PI; if (a > 90) a -= 180; if (a <= -90) a += 180;
+        const t = el('text', { x: 0, y: rd.w >= 18 ? r1(rd.hw * 0.5) : -1.2, 'text-anchor': 'middle', 'dominant-baseline': 'central', class: 'st', transform: `translate(${r1(p[0])} ${r1(p[1])}) rotate(${r1(a)})` }, tags);
+        t.textContent = rd.name;
+        const ca = Math.cos(a * Math.PI / 180) * tl / 2, sa = Math.sin(a * Math.PI / 180) * tl / 2;
+        nameSegs.push([p[0] - ca, p[1] - sa, p[0] + ca, p[1] + sa]);
+      }
     }
-    for (const x of xs) for (const dir of [1, -1]) {               // south on the west lane, north on the east lane
-      const xx = x - dir * 6, pts = [];
-      if (x !== rx) dots(pts, xx, dir > 0 ? -10 : H + 10, xx, dir > 0 ? H + 10 : -10);
-      else if (dir > 0) { dots(pts, xx, -10, xx, y1 - sq); arcDots(pts, rx, y1, rho, Math.atan2(-sq, -6), Math.atan2(sq, -6) - TAU); dots(pts, xx, y1 + sq, xx, H + 10); }
-      else { dots(pts, xx, H + 10, xx, y1 + sq); arcDots(pts, rx, y1, rho, Math.atan2(sq, 6), Math.atan2(-sq, 6)); dots(pts, xx, y1 - sq, xx, -10); }
-      lanes.push(route(pts, 8));
+
+    // cars: each drives one lane of a street (right-hand traffic) and goes straight on at the crossings; the smaller streets carry some traffic too
+    const lanes = [], mainLanes = [], sideLanes = [];
+    for (const rd of roads) {
+      const lo = rd.w >= 18 ? 5.5 : Math.max(2.2, rd.hw * 0.5);
+      for (const dir of [1, -1]) {
+        const P = dir > 0 ? rd.pts : rd.pts.slice().reverse(), n = P.length, pts = [];
+        const o = P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [p[0] - (b[1] - a[1]) / l * lo, p[1] + (b[0] - a[0]) / l * lo]; });
+        for (let i = 1; i < n; i++) dots(pts, o[i - 1][0], o[i - 1][1], o[i][0], o[i][1]);
+        let best = [], cur = [];
+        for (const p of pts) { if (inView(p[0], p[1], 10)) cur.push(p); else { if (cur.length > best.length) best = cur; cur = []; } }
+        if (cur.length > best.length) best = cur;
+        if (best.length > 120) (rd.w >= 18 ? mainLanes : sideLanes).push(route(best, 8));
+      }
     }
+    for (const set of [mainLanes, sideLanes]) for (let i = set.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [set[i], set[j]] = [set[j], set[i]]; }
+    // circuits: cars drive round a block, turning from one street into the next (right-hand traffic, so every turn is taken in the lane the car is already in).
+    // Each leg is that street's lane line; the legs are cut where neighbouring lane lines cross, and the corners are rounded, so the headlights swing round smoothly with the car.
+    const laneLine = (rd, dir) => {
+      const P = dir > 0 ? rd.pts : rd.pts.slice().reverse(), n = P.length, lo = rd.w >= 18 ? 5.5 : Math.max(2.2, rd.hw * 0.5), out = [];
+      const o = P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [p[0] - (b[1] - a[1]) / l * lo, p[1] + (b[0] - a[0]) / l * lo]; });
+      for (let i = 1; i < n; i++) dots(out, o[i - 1][0], o[i - 1][1], o[i][0], o[i][1]);
+      return out;
+    };
+    const cross = (A, B, from) => {                                 // first place after index 'from' on A where line A crosses line B: [index on A, index on B, point]
+      for (let i = Math.max(1, from); i < A.length; i++) for (let j = 1; j < B.length; j++) {
+        const a = A[i - 1], b = A[i], c = B[j - 1], d = B[j], r1x = b[0] - a[0], r1y = b[1] - a[1], r2x = d[0] - c[0], r2y = d[1] - c[1], den = r1x * r2y - r1y * r2x;
+        if (Math.abs(den) < 1e-9) continue;
+        const t = ((c[0] - a[0]) * r2y - (c[1] - a[1]) * r2x) / den, u = ((c[0] - a[0]) * r1y - (c[1] - a[1]) * r1x) / den;
+        if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return [i, j, [a[0] + r1x * t, a[1] + r1y * t]];
+      }
+      return null;
+    };
+    const circuits = [];
+    for (const spec of [
+      [['St 323', 1], ['Street 317', -1], ['St 321', -1], ['St 596', -1]],
+      [['St 321', 1], ['Street 317', -1], ['St 319', -1], ['St 596', -1]],
+      [['Street 604', 1], ['Street 311', 1], ['St 606', -1], ['Street 313', 1]],
+      [['St 606', 1], ['Street 311', 1], ['Street 608', -1], ['Street 313', 1]]
+    ]) {
+      const legs = spec.map(([nm, dir]) => { const rd = roads.find(q => q.name === nm); return rd ? laneLine(rd, dir) : null; }), m = legs.length;
+      if (legs.some(l => !l)) continue;
+      const cuts = [];                                              // cuts[k]: where leg k meets leg k+1
+      for (let k = 0; k < m; k++) { const c = cross(legs[k], legs[(k + 1) % m], k ? cuts[k - 1][1] + 1 : 1); if (!c) break; cuts.push(c); }
+      if (cuts.length < m || cuts[m - 1][1] >= cuts[0][0]) continue;
+      if (!cuts.every(c => c[2][0] > VX - 6 && c[2][0] < W + 6 && c[2][1] > 70 && c[2][1] < H)) continue;   // every corner on the drawing, clear of the text column
+      let loop = [];
+      const corner = [];                                            // indices of the corner points in the loop
+      for (let k = 0; k < m; k++) {
+        const into = cuts[(k + m - 1) % m], out = cuts[k];
+        corner.push(loop.length); loop.push(into[2]);
+        for (let i = into[1]; i < out[0]; i++) loop.push(legs[k][i]);
+      }
+      // round every corner with a curve that starts and ends 20px away, so a car swings through the turn and its headlights follow gently
+      const shift = Math.floor((corner[1] - corner[0]) / 2), total = loop.length;
+      loop = loop.slice(shift).concat(loop.slice(0, shift));        // start half way along the first street so that every corner has road on both sides
+      for (let c = 0; c < corner.length; c++) corner[c] = (corner[c] - shift + total) % total;
+      corner.sort((u, v) => v - u);
+      const dist = (i, j) => Math.hypot(loop[i][0] - loop[j][0], loop[i][1] - loop[j][1]);
+      const fil = corner.map((ci, c) => {
+        const nb = Math.min(dist(ci, corner[(c + 1) % corner.length]), dist(ci, corner[(c + corner.length - 1) % corner.length]));
+        let a0 = ci, b0 = ci;
+        while (a0 > 0 && dist(a0, ci) < 12) a0--;
+        while (b0 < loop.length - 1 && dist(b0, ci) < 12) b0++;
+        const v1 = [loop[a0][0] - loop[ci][0], loop[a0][1] - loop[ci][1]], v2 = [loop[b0][0] - loop[ci][0], loop[b0][1] - loop[ci][1]];
+        const phi = Math.acos(Math.max(-1, Math.min(1, (v1[0] * v2[0] + v1[1] * v2[1]) / (Math.hypot(...v1) * Math.hypot(...v2))))), sh = Math.sin(phi / 2), ch = Math.cos(phi / 2);
+        // a quadratic curve with arms t has a tightest radius of t*sh*sh/ch; ask for about 10px, but never use more than 45% of the street between two corners
+        const t = Math.min(Math.max(24, 10 * ch / (sh * sh)), 56, nb * 0.45);
+        let i0 = ci, i1 = ci;
+        while (i0 > 0 && dist(i0, ci) < t) i0--;
+        while (i1 < loop.length - 1 && dist(i1, ci) < t) i1++;
+        return { ci, i0, i1 };
+      });
+      for (const { ci, i0, i1 } of fil) {                           // highest corner first, so the lower indices stay valid
+        const C = loop[ci], A = loop[i0], B = loop[i1], curve = [];
+        for (let u = 0; u <= 1.0001; u += 1 / 24) curve.push([(1 - u) * (1 - u) * A[0] + 2 * (1 - u) * u * C[0] + u * u * B[0], (1 - u) * (1 - u) * A[1] + 2 * (1 - u) * u * C[1] + u * u * B[1]]);
+        loop.splice(i0, i1 - i0 + 1, ...curve);
+      }
+      loop.push(loop[0]);
+      circuits.push(route(loop, 3));
+    }
+    lanes.push(...mainLanes.slice(0, 5), ...sideLanes.slice(0, 2));
+    for (const c of circuits) lanes.push(c, c);
     const order = lanes.map((_, i) => i);
-    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
     const cars = [];
-    for (let n = 0; n < o.cars; n++) {
+    for (let n = 0; n < lanes.length; n++) {
       const v0 = 0.02 + r() * 0.025;                               // px per millisecond (20 to 45 px a second)
-      cars.push({ id: n, rt: lanes[order[n % lanes.length]], s: 0, v0, v: v0, free: 0, wait: 0, n: el('rect', { x: -4, y: -1.5, width: 8, height: 3, 'fill-opacity': 0.6, class: 'solid-ink' }, L.mid), b: lights(L, 16, 4, 0) });
+      cars.push({ id: n, rt: lanes[order[n]], s: 0, v0, v: v0, free: 0, wait: 0, n: el('rect', { x: -4, y: -1.5, width: 8, height: 3, 'fill-opacity': 0.6, class: 'solid-ink' }, L.mid), b: lights(L, 16, 4, 0) });
     }
     const place = (c, x, y, a) => {
       const deg = a * 180 / Math.PI;
@@ -483,45 +653,79 @@
     const gap = { stop: 18, slow: 42, half: 8, same: 0.7, clear: 12 };
     spread(cars, 30, r);
     drive(cars, 0, gap, place);
-    // head office pin with a slow pulse (drawn larger on big screens)
-    let rings = null, plotOn = false;
-    if (pin) {
-      const ps = Math.max(1.15, Math.min(2.4, W / 800));
-      const cm = pin.bx + pin.bw / 2, cy = pin.by + pin.bh / 2;
-      const mapUrl = document.querySelector('a[data-map]');          // the pin opens the same map link as the text link
-      const g = mapUrl
-        ? el('a', { href: mapUrl.href, target: '_blank', rel: 'noopener', 'aria-label': 'Head office on Google Maps' }, L.top)
-        : el('g', {}, L.top);
-      el('rect', { x: r1(pin.bx), y: r1(pin.by), width: r1(pin.bw), height: r1(pin.bh), class: 'ink bld', 'stroke-opacity': 0.8 }, g);
-      const m = el('g', { transform: `translate(${r1(cm)} ${r1(cy)}) scale(${r1(ps)}) translate(${-r1(cm)} ${-r1(cy)})` }, g);
-      const left = cm > W - 130 * ps;
-      // an invisible box over the pin and its label makes the whole thing easy to click
-      el('rect', { x: r1(left ? cm - 90 : cm - 14), y: r1(cy - 34), width: 104, height: 52, class: 'hit' }, m);
-      el('path', { d: `M${r1(cm)} ${r1(cy - 2)}L${r1(cm - 4.9)} ${r1(cy - 11.5)}A5.5 5.5 0 1 1 ${r1(cm + 4.9)} ${r1(cy - 11.5)}Z`, class: 'solid' }, m);
-      el('circle', { cx: r1(cm), cy: r1(cy - 14), r: 2, class: 'hole' }, m);
-      const t = el('text', { x: r1(left ? cm - 12 : cm + 12), y: r1(cy - 14), 'text-anchor': left ? 'end' : 'start', 'dominant-baseline': 'central', 'fill-opacity': 0.85, class: 'lbl' }, m);
-      t.textContent = 'Head office';
-      // the ring is drawn last so the label's halo does not cut into the pulse
-      rings = [el('circle', { cx: r1(cm), cy: r1(cy), class: 'acc ring' }, m)];
-      // one slow, soft ring (about 5 seconds a cycle); with reduced motion it stands still
-      var setRing = t => {
-        const ph = reduce ? 0.45 : (t * 0.0002) % 1;
-        rings[0].setAttribute('r', (6 + 24 * ph).toFixed(2));   // two decimals: no visible steps at 60 fps
-        rings[0].setAttribute('stroke-opacity', r1(0.5 * Math.pow(1 - ph, 1.5) * 100) / 100);
-      };
-      setRing(0);
-    }
-    return {
-      spotR: Math.min(250, (W - VX) * 0.45),
-      idle: t => [(VX + W) / 2 + (W - VX) * 0.3 * Math.sin(t * 0.00035), H / 2 + H * 0.2 * Math.sin(t * 0.0005 + 1)],
-      ring: t => { if (rings && !reduce) setRing(t); },   // called every frame, so the pulse is as smooth as the CSS ones
-      update(sx, sy, t, dt) {
-        if (!reduce) drive(cars, dt, gap, place);
-        if (plotFx) {
-          const on = ptr.on && ptr.x > hatch.bx - 6 && ptr.x < hatch.bx + hatch.bw + 6 && ptr.y > hatch.by - 6 && ptr.y < hatch.by + hatch.bh + 6;
-          if (on !== plotOn) { plotOn = on; plotFx.classList.toggle('on', on); hatchLines.classList.toggle('on', on); }
+
+    // head office pin with a slow pulse (drawn larger on big screens). The tip stands on the middle of the plot, which is also the middle of the pulse.
+    const ps = Math.max(1.15, Math.min(2.4, W / 800)), cm = pc[0], cy = pc[1];
+    const mapUrl = document.querySelector('a[data-map]');          // the pin opens the same map link as the text link
+    const g = mapUrl
+      ? el('a', { href: mapUrl.href, target: '_blank', rel: 'noopener', 'aria-label': 'Head office on Google Maps' }, L.top)
+      : el('g', {}, L.top);
+    el('path', { d: poly(pin), class: 'ink bld', 'stroke-opacity': 0.8 }, g);
+    const m = el('g', { transform: `translate(${r1(cm)} ${r1(cy)}) scale(${r1(ps)}) translate(${-r1(cm)} ${-r1(cy)})` }, g);
+    const hole = cy - 12;
+    const hitBox = el('rect', { class: 'hit' }, m);
+    el('path', { d: `M${r1(cm)} ${r1(cy)}L${r1(cm - 4.9)} ${r1(cy - 9.5)}A5.5 5.5 0 1 1 ${r1(cm + 4.9)} ${r1(cy - 9.5)}Z`, class: 'solid' }, m);
+    el('circle', { cx: r1(cm), cy: r1(hole), r: 2, class: 'hole' }, m);
+    const t = el('text', { 'dominant-baseline': 'central', 'fill-opacity': 0.85 }, m);
+    t.textContent = 'Head office';
+    // Label placement: the label stays beside its pin, preferably to the upper right. All the linework is gathered as segments and each nearby spot is tested against it:
+    // a spot that touches nothing gets no halo; otherwise the least crossed spot gets a slim halo so the text stays readable.
+    const segs = nameSegs.slice();
+    for (const rd of roads) {
+      const P = rd.pts, n = P.length;
+      for (const off of rd.w >= 18 ? [-rd.hw, 0, rd.hw] : [-rd.hw, rd.hw]) {
+        let prev = null;
+        for (let i = 0; i < n; i++) {
+          const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, q = [P[i][0] - (b[1] - a[1]) / l * off, P[i][1] + (b[0] - a[0]) / l * off];
+          if (prev) segs.push([prev[0], prev[1], q[0], q[1]]);
+          prev = q;
         }
       }
+    }
+    for (const b of blds.concat([pin])) for (let i = 0; i < b.pts.length; i++) { const a = b.pts[i], c = b.pts[(i + 1) % b.pts.length]; segs.push([a[0], a[1], c[0], c[1]]); }
+    const bb = t.getBBox(), lw = bb.width * ps, lh = Math.max(bb.height * 0.75, 12) * ps, hx = cm, hy = cy - 12 * ps, bar = document.querySelector('.bar'), topY = bar ? bar.offsetHeight + 8 : 8;
+    const hitsBox = (x0, y0, mg) => {                              // how many segments touch the box (grown by mg)? Liang-Barsky clip of each segment against it
+      const X0 = x0 - mg, Y0 = y0 - mg, X1 = x0 + lw + mg, Y1 = y0 + lh + mg;
+      let c = 0;
+      for (const [ax, ay, bx, by] of segs) {
+        let t0 = 0, t1 = 1; const dx = bx - ax, dy = by - ay;
+        for (const [pp, qq] of [[-dx, ax - X0], [dx, X1 - ax], [-dy, ay - Y0], [dy, Y1 - ay]]) {
+          if (Math.abs(pp) < 1e-9) { if (qq < 0) { t0 = 2; break; } }
+          else { const r = qq / pp; if (pp < 0) { if (r > t1) { t0 = 2; break; } if (r > t0) t0 = r; } else { if (r < t0) { t0 = 2; break; } if (r < t1) t1 = r; } }
+        }
+        if (t0 <= t1) c++;
+      }
+      return c;
+    };
+    const cand = [];
+    for (let r = 0; r <= 24; r += 3) for (const deg of [0, -25, 25, -50, 50, -75, 75, -100, 100, 180, 155, -155, 130, -130, 90, -90]) {
+      const th = deg * Math.PI / 180, right = Math.abs(deg) <= 100;
+      const x0 = right ? hx + 12 * ps + Math.max(0, r * Math.cos(th)) : hx - 12 * ps - lw + Math.min(0, r * Math.cos(th)), y0 = hy + r * Math.sin(th) - lh / 2;
+      if (x0 < VX + 8 || x0 + lw > W - 8 || y0 < topY || y0 + lh > H - 8) continue;
+      cand.push({ x0, y0, right, r, hits: hitsBox(x0, y0, 4) });
+    }
+    cand.sort((u, v) => u.hits - v.hits || u.r - v.r);
+    const pick = cand[0] || { x0: hx + 12 * ps, y0: hy - lh / 2, right: true, r: 0, hits: 1 };
+    if (pick.hits) { t.setAttribute('class', 'lbl'); t.style.strokeWidth = '2.5px'; }
+    const left = !pick.right, lx = left ? pick.x0 + lw : pick.x0, ly = pick.y0 + lh / 2;
+    t.setAttribute('x', r1(cm + (lx - cm) / ps)); t.setAttribute('y', r1(cy + (ly - cy) / ps));
+    t.setAttribute('text-anchor', left ? 'end' : 'start');
+    const hx0 = Math.min(cm - 14, cm + (Math.min(lx, left ? lx - lw : lx) - cm) / ps), hx1 = Math.max(cm + 14, cm + (Math.max(lx + (left ? 0 : lw), lx) - cm) / ps), hy0 = Math.min(cy - 20, cy + (ly - lh / 2 - cy) / ps);
+    hitBox.setAttribute('x', r1(hx0)); hitBox.setAttribute('y', r1(hy0)); hitBox.setAttribute('width', r1(hx1 - hx0)); hitBox.setAttribute('height', r1(cy + 6 - hy0));
+    // the ring is drawn last so the label's halo does not cut into the pulse
+    const ring = el('circle', { cx: r1(cm), cy: r1(cy), class: 'acc ring' }, m);
+    // one slow, soft ring (about 5 seconds a cycle); with reduced motion it stands still
+    const setRing = tm => {
+      const ph = reduce ? 0.45 : (tm * 0.0002) % 1;
+      ring.setAttribute('r', (6 + 24 * ph).toFixed(2));            // two decimals: no visible steps at 60 fps
+      ring.setAttribute('stroke-opacity', r1(0.5 * Math.pow(1 - ph, 1.5) * 100) / 100);
+    };
+    setRing(0);
+    return {
+      spotR: Math.min(250, (W - VX) * 0.45),
+      idle: tm => [(VX + W) / 2 + (W - VX) * 0.3 * Math.sin(tm * 0.00035), H / 2 + H * 0.2 * Math.sin(tm * 0.0005 + 1)],
+      ring: tm => { if (!reduce) setRing(tm); },                   // called every frame, so the pulse is as smooth as the CSS ones
+      update(sx, sy, tm, dt) { if (!reduce) drive(cars, dt, gap, place); }
     };
   }
 
@@ -713,9 +917,9 @@
       return g;
     };
     const veh = [
-      { g: truck(false), d: perim * 0.06, v: 0.030 * s, b: lights(L, 18, 4, 0) },
-      { g: truck(false), d: perim * 0.55, v: 0.026 * s, b: lights(L, 18, 4, 0) },
-      { g: truck(true), d: perim * 0.8, v: 0.022 * s, b: lights(L, 18, 4, 0) },
+      { g: truck(false), d: perim * 0.06, v: 0.030 * s, b: lights(L, 26 * s, 5 * s, 0, 13.5 * s * 1.05) },
+      { g: truck(false), d: perim * 0.55, v: 0.026 * s, b: lights(L, 26 * s, 5 * s, 0, 13.5 * s * 1.05) },
+      { g: truck(true), d: perim * 0.8, v: 0.022 * s, b: lights(L, 26 * s, 5 * s, 0, 13.5 * s * 1.05) },
     ];
     const putVeh = c => { const [x, y, a] = onLoop(c.d); aim(c.g, x, y, a); aim(c.b, x, y, a); };
     veh.forEach(putVeh);
@@ -834,7 +1038,7 @@
     L.top = el('g', {}, svg);
 
     scene = ({ city, blueprint, worksite, zones,
-      location: l => plan(l, { seed: 4, xs: [0.6], y: 0.56, zebra: true, empty: 0.3, plot: 95, cars: 4, pin: true }) })[kind](L);
+      location })[kind](L);
     hotG.append(...[...L.art.cloneNode(true).childNodes]);
 
     // spotlight: shows the orange copy only near the pointer
@@ -994,8 +1198,8 @@
     if (!scene) return;
     if (scene.ring) scene.ring(now);
     if (skip === 2 && (parity ^= 1)) return;
-    // after a minute untouched, about 30 fps is enough and saves battery
-    if (now - last < (now - lastInput > 60000 ? 30 : 0)) return;
+    // the home page (the front of the house) always runs at the display's full rate; the other pages drop to about 30 fps after a minute untouched, which saves battery
+    if (kind !== 'city' && now - last < (now - lastInput > 60000 ? 30 : 0)) return;
     const dt = Math.min(100, now - last || 16.7);
     last = now;
     // the pointer only steers the drawing while it is fully over the drawing: over the text column, the header or the
