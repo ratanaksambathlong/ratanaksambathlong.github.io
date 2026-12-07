@@ -76,9 +76,9 @@
         const l = cum[b] - cum[a] || 1;
         return d < 0.02 ? 1 : Math.min(1, 0.0012 * l / d);         // radians a millisecond: 0.0012 is about 70 degrees a second; px/ms = rate / curvature
       });
-      vm = s => {                                                  // slowest allowed speed over the next 14 px
+      vm = s => {                                                  // slowest allowed speed over the next 32 px
         let m = 1;
-        for (let i = Math.floor(Math.min(Math.max(s, 0), len) / (len / (pts.length - 1 || 1))); i < pts.length && cum[i] < s + 14; i++) m = Math.min(m, cap[i]);
+        for (let i = Math.floor(Math.min(Math.max(s, 0), len) / (len / (pts.length - 1 || 1))); i < pts.length && cum[i] < s + 32; i++) m = Math.min(m, cap[i]);
         return m;
       };
     }
@@ -98,6 +98,8 @@
   const dots = (out, x0, y0, x1, y1) => { const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 2)); for (let i = 0; i <= n; i++) out.push([x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n]); };
   const arcDots = (out, cx, cy, rad, a0, a1) => { const n = Math.max(2, Math.ceil(rad * Math.abs(a1 - a0) / 2)); for (let i = 1; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; out.push([cx + rad * Math.cos(a), cy + rad * Math.sin(a)]); } };
   // cars: { rt, s, v0, v, id, n, b }. o: { stop, slow, half } in px. place(c, x, y, rad) draws one.
+  // Optional in o: acc / dec (px per ms per ms the car may speed up / slow down by, default 0.0001 / 0.0004), ease (1 / ms: eases the speed towards its target instead of changing at the full rate),
+  // look / lead / ramp (ms: how far ahead a crossing car is looked for, and when a car starts to give way and has stopped), smooth (continuous version of the give-way rules: no flicker between go and wait).
   const drive = (cars, dt, o, place) => {
     while (dt > 0) {
       const h = Math.min(dt, 33); dt -= h;
@@ -109,15 +111,33 @@
           const dx = d.x - c.x, dy = d.y - c.y;
           if (c.cx * d.cx + c.cy * d.cy > o.same) {                               // roughly the same direction: wait for the car in front
             const along = dx * c.cx + dy * c.cy, side = Math.abs(dx * c.cy - dy * c.cx);
-            if (along > 0 && along <= o.slow && side <= o.half) tgt = Math.min(tgt, c.v0 * Math.min(1, Math.max(0, (along - o.stop) / (o.slow - o.stop))));
+            const back = -(dx * d.cx + dy * d.cy);                                // would the other car also count me as ahead of it (two lanes meeting at a shallow angle)? then only one of us waits
+            if (o.smooth) {                                                       // smooth: the wish to slow down grows and fades gradually, so a car never flickers between 'go' and 'wait'
+              if (along > 0 && !(back > 0 && d.id > c.id)) {
+                const f = Math.min(1, Math.max(0, (along - o.stop) / (o.slow - o.stop))), sw = Math.min(1, Math.max(0, (o.half * 1.5 - side) / (o.half * 0.5)));
+                tgt = Math.min(tgt, c.v0 * (1 - sw * (1 - f)));
+              }
+            } else if (along > 0 && along <= o.slow && side <= o.half && !(back > 0 && d.id > c.id)) tgt = Math.min(tgt, c.v0 * Math.min(1, Math.max(0, (along - o.stop) / (o.slow - o.stop))));
+          } else if (d.id < c.id && !(c.free > 0) && o.smooth) {                  // crossing (smooth): where do the two lines cross, and who is there when?
+            const den = c.cx * d.cy - c.cy * d.cx;
+            if (Math.abs(den) > 0.15) {
+              const u = (dx * d.cy - dy * d.cx) / den, wd = (dx * c.cy - dy * c.cx) / den;   // u: my distance to the crossing; wd: the other car's (negative once it has gone past)
+              if (u > -2) {
+                const ta = Math.max(0, wd) / d.v0, tb = Math.max(0, u) / c.v0;
+                const w = Math.min(1, Math.max(0, 1 - (Math.abs(ta - tb) - 1200) / 1000)) * Math.min(1, Math.max(0, (wd + 14) / 10));   // 1 when we'd be there about together, fading out smoothly either way
+                // give way by stopping a car's length before the crossing, at a speed that still lets the car brake gently to rest there
+                const room = Math.max(0, u - o.clear * 1.1), vs = Math.sqrt(2 * 0.6 * (o.dec || 0.0004) * room);
+                tgt = Math.min(tgt, tgt + w * (Math.min(tgt, vs) - tgt));
+              }
+            }
           } else if (d.id < c.id && !(c.free > 0)) {                              // crossing: the lower number goes first. Look 1.5 s ahead for a meeting.
-            for (let t = 0; t <= 1500; t += 250) {
+            for (let t = 0; t <= (o.look || 1500); t += 250) {
               const ex = dx + (d.cx * d.v0 - c.cx * c.v0) * t, ey = dy + (d.cy * d.v0 - c.cy * c.v0) * t;
-              if (ex * ex + ey * ey < o.clear * o.clear) { tgt = Math.min(tgt, c.v0 * Math.min(1, Math.max(0, (t - 500) / 1000))); break; }
+              if (ex * ex + ey * ey < o.clear * o.clear) { tgt = Math.min(tgt, c.v0 * Math.min(1, Math.max(0, (t - (o.lead || 500)) / (o.ramp || 1000)))); break; }
             }
           }
         }
-        c.v += Math.max(-0.0004 * h, Math.min(0.0001 * h, tgt - c.v));
+        c.v += Math.max(-(o.dec || 0.0004) * h, Math.min((o.acc || 0.0001) * h, o.ease ? (tgt - c.v) * Math.min(1, o.ease * h) : tgt - c.v));
         c.wait = c.v < c.v0 * 0.1 ? c.wait + h : 0;
         if (c.wait > 8000) { c.free = 60; c.wait = 0; }                              // never stuck for good
         if (c.free > 0) c.free = Math.max(0, c.free - c.v * h);
@@ -680,7 +700,7 @@
       c.n.setAttribute('transform', `translate(${r1(x)} ${r1(y)}) rotate(${r1(deg)})`);
       aim(c.b, x, y, deg, false);
     };
-    const gap = { stop: 18, slow: 42, half: 8, same: 0.7, clear: 12 };
+    const gap = { stop: 18, slow: 42, half: 8, same: 0.7, clear: 12, acc: 0.000018, dec: 0.00003, ease: 0.004, smooth: true, lead: 1500, ramp: 2500 };   // gentle: speeds up at 18 px/s per second and brakes at 30, eased at both ends
     spread(cars, 30, r);
     drive(cars, 0, gap, place);
 
