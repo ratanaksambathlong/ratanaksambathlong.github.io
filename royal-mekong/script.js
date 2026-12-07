@@ -50,6 +50,7 @@
   // disappears. It keeps its distance: behind another car on the same line it slows down; where two roads cross,
   // the car with the lower number goes first and the other waits a moment. Cars only reappear at the edge of the screen.
   const route = (pts, soft) => {
+    pts = pts.filter((p, i) => i === 0 || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 1e-6);   // a repeated point would give a zero-length piece with no heading
     if (soft) {                                                   // round the corners: each point moves to the average of its neighbours
       pts = pts.map((p, i) => {
         const w = Math.min(soft, i, pts.length - 1 - i);
@@ -479,6 +480,8 @@
           const x = P[i - 1][0] + (P[i][0] - P[i - 1][0]) * f + nx / nl * off, y = P[i - 1][1] + (P[i][1] - P[i - 1][1]) * f + ny / nl * off;
           let ok = inView(x, y, 30);
           if (ok) for (const q of roads) if (q !== rd && q.hw >= (cut ? 0 : rd.hw - 0.01) && dist(q, x, y)[0] < q.hw + pad) { ok = false; break; }
+          // open the junction: a main road's edge line is left out where a narrower street joins or crosses it, so the two merge into one
+          if (ok && off) for (const q of roads) if (q !== rd && q.hw < rd.hw - 0.01 && dist(q, x, y)[0] < q.hw - 0.3) { ok = false; break; }
           if (ok) { d += (pen ? 'L' : 'M') + r1(x) + ' ' + r1(y); pen = true; } else pen = false;
         }
       }
@@ -554,24 +557,91 @@
       }
     }
 
-    // cars: each drives one lane of a wide street (right-hand traffic) and goes straight on at the crossings
-    const lanes = [];
+    // cars: each drives one lane of a street (right-hand traffic) and goes straight on at the crossings; the smaller streets carry some traffic too
+    const lanes = [], mainLanes = [], sideLanes = [];
     for (const rd of roads) {
-      if (rd.w < 18) continue;
+      const lo = rd.w >= 18 ? 5.5 : Math.max(2.2, rd.hw * 0.5);
       for (const dir of [1, -1]) {
         const P = dir > 0 ? rd.pts : rd.pts.slice().reverse(), n = P.length, pts = [];
-        const o = P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [p[0] - (b[1] - a[1]) / l * 5.5, p[1] + (b[0] - a[0]) / l * 5.5]; });
+        const o = P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [p[0] - (b[1] - a[1]) / l * lo, p[1] + (b[0] - a[0]) / l * lo]; });
         for (let i = 1; i < n; i++) dots(pts, o[i - 1][0], o[i - 1][1], o[i][0], o[i][1]);
         let best = [], cur = [];
         for (const p of pts) { if (inView(p[0], p[1], 10)) cur.push(p); else { if (cur.length > best.length) best = cur; cur = []; } }
         if (cur.length > best.length) best = cur;
-        if (best.length > 120) lanes.push(route(best, 8));
+        if (best.length > 120) (rd.w >= 18 ? mainLanes : sideLanes).push(route(best, 8));
       }
     }
+    for (const set of [mainLanes, sideLanes]) for (let i = set.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [set[i], set[j]] = [set[j], set[i]]; }
+    // circuits: cars drive round a block, turning from one street into the next (right-hand traffic, so every turn is taken in the lane the car is already in).
+    // Each leg is that street's lane line; the legs are cut where neighbouring lane lines cross, and the corners are rounded, so the headlights swing round smoothly with the car.
+    const laneLine = (rd, dir) => {
+      const P = dir > 0 ? rd.pts : rd.pts.slice().reverse(), n = P.length, lo = rd.w >= 18 ? 5.5 : Math.max(2.2, rd.hw * 0.5), out = [];
+      const o = P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [p[0] - (b[1] - a[1]) / l * lo, p[1] + (b[0] - a[0]) / l * lo]; });
+      for (let i = 1; i < n; i++) dots(out, o[i - 1][0], o[i - 1][1], o[i][0], o[i][1]);
+      return out;
+    };
+    const cross = (A, B, from) => {                                 // first place after index 'from' on A where line A crosses line B: [index on A, index on B, point]
+      for (let i = Math.max(1, from); i < A.length; i++) for (let j = 1; j < B.length; j++) {
+        const a = A[i - 1], b = A[i], c = B[j - 1], d = B[j], r1x = b[0] - a[0], r1y = b[1] - a[1], r2x = d[0] - c[0], r2y = d[1] - c[1], den = r1x * r2y - r1y * r2x;
+        if (Math.abs(den) < 1e-9) continue;
+        const t = ((c[0] - a[0]) * r2y - (c[1] - a[1]) * r2x) / den, u = ((c[0] - a[0]) * r1y - (c[1] - a[1]) * r1x) / den;
+        if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return [i, j, [a[0] + r1x * t, a[1] + r1y * t]];
+      }
+      return null;
+    };
+    const circuits = [];
+    for (const spec of [
+      [['St 323', 1], ['Street 317', -1], ['St 321', -1], ['St 596', -1]],
+      [['St 321', 1], ['Street 317', -1], ['St 319', -1], ['St 596', -1]],
+      [['Street 604', 1], ['Street 311', 1], ['St 606', -1], ['Street 313', 1]],
+      [['St 606', 1], ['Street 311', 1], ['Street 608', -1], ['Street 313', 1]]
+    ]) {
+      const legs = spec.map(([nm, dir]) => { const rd = roads.find(q => q.name === nm); return rd ? laneLine(rd, dir) : null; }), m = legs.length;
+      if (legs.some(l => !l)) continue;
+      const cuts = [];                                              // cuts[k]: where leg k meets leg k+1
+      for (let k = 0; k < m; k++) { const c = cross(legs[k], legs[(k + 1) % m], k ? cuts[k - 1][1] + 1 : 1); if (!c) break; cuts.push(c); }
+      if (cuts.length < m || cuts[m - 1][1] >= cuts[0][0]) continue;
+      if (!cuts.every(c => c[2][0] > VX - 6 && c[2][0] < W + 6 && c[2][1] > 70 && c[2][1] < H)) continue;   // every corner on the drawing, clear of the text column
+      let loop = [];
+      const corner = [];                                            // indices of the corner points in the loop
+      for (let k = 0; k < m; k++) {
+        const into = cuts[(k + m - 1) % m], out = cuts[k];
+        corner.push(loop.length); loop.push(into[2]);
+        for (let i = into[1]; i < out[0]; i++) loop.push(legs[k][i]);
+      }
+      // round every corner with a curve that starts and ends 20px away, so a car swings through the turn and its headlights follow gently
+      const shift = Math.floor((corner[1] - corner[0]) / 2), total = loop.length;
+      loop = loop.slice(shift).concat(loop.slice(0, shift));        // start half way along the first street so that every corner has road on both sides
+      for (let c = 0; c < corner.length; c++) corner[c] = (corner[c] - shift + total) % total;
+      corner.sort((u, v) => v - u);
+      const dist = (i, j) => Math.hypot(loop[i][0] - loop[j][0], loop[i][1] - loop[j][1]);
+      const fil = corner.map((ci, c) => {
+        const nb = Math.min(dist(ci, corner[(c + 1) % corner.length]), dist(ci, corner[(c + corner.length - 1) % corner.length]));
+        let a0 = ci, b0 = ci;
+        while (a0 > 0 && dist(a0, ci) < 12) a0--;
+        while (b0 < loop.length - 1 && dist(b0, ci) < 12) b0++;
+        const v1 = [loop[a0][0] - loop[ci][0], loop[a0][1] - loop[ci][1]], v2 = [loop[b0][0] - loop[ci][0], loop[b0][1] - loop[ci][1]];
+        const phi = Math.acos(Math.max(-1, Math.min(1, (v1[0] * v2[0] + v1[1] * v2[1]) / (Math.hypot(...v1) * Math.hypot(...v2))))), sh = Math.sin(phi / 2), ch = Math.cos(phi / 2);
+        // a quadratic curve with arms t has a tightest radius of t*sh*sh/ch; ask for about 10px, but never use more than 45% of the street between two corners
+        const t = Math.min(Math.max(24, 10 * ch / (sh * sh)), 56, nb * 0.45);
+        let i0 = ci, i1 = ci;
+        while (i0 > 0 && dist(i0, ci) < t) i0--;
+        while (i1 < loop.length - 1 && dist(i1, ci) < t) i1++;
+        return { ci, i0, i1 };
+      });
+      for (const { ci, i0, i1 } of fil) {                           // highest corner first, so the lower indices stay valid
+        const C = loop[ci], A = loop[i0], B = loop[i1], curve = [];
+        for (let u = 0; u <= 1.0001; u += 1 / 24) curve.push([(1 - u) * (1 - u) * A[0] + 2 * (1 - u) * u * C[0] + u * u * B[0], (1 - u) * (1 - u) * A[1] + 2 * (1 - u) * u * C[1] + u * u * B[1]]);
+        loop.splice(i0, i1 - i0 + 1, ...curve);
+      }
+      loop.push(loop[0]);
+      circuits.push(route(loop, 3));
+    }
+    lanes.push(...mainLanes.slice(0, 5), ...sideLanes.slice(0, 2));
+    for (const c of circuits) lanes.push(c, c);
     const order = lanes.map((_, i) => i);
-    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
     const cars = [];
-    for (let n = 0; n < Math.min(6, lanes.length); n++) {
+    for (let n = 0; n < lanes.length; n++) {
       const v0 = 0.02 + r() * 0.025;                               // px per millisecond (20 to 45 px a second)
       cars.push({ id: n, rt: lanes[order[n]], s: 0, v0, v: v0, free: 0, wait: 0, n: el('rect', { x: -4, y: -1.5, width: 8, height: 3, 'fill-opacity': 0.6, class: 'solid-ink' }, L.mid), b: lights(L, 16, 4, 0) });
     }
