@@ -588,8 +588,8 @@
     el('circle', { cx: r1(cm), cy: r1(hole), r: 2, class: 'hole' }, m);
     const t = el('text', { 'dominant-baseline': 'central', 'fill-opacity': 0.85 }, m);
     t.textContent = 'Head office';
-    // Label placement, the usual map way: a point label goes in clear space, beside its symbol and preferably to the upper right, and never over other linework or labels.
-    // A halo that knocks the lines out is only the fallback when no clear spot exists. All the linework is gathered as segments and each candidate box is tested against it.
+    // Label placement: the label stays beside its pin, preferably to the upper right. All the linework is gathered as segments and each nearby spot is tested against it:
+    // a spot that touches nothing gets no halo; otherwise the least crossed spot gets a slim halo so the text stays readable.
     const segs = nameSegs.slice();
     for (const rd of roads) {
       const P = rd.pts, n = P.length;
@@ -618,22 +618,16 @@
       return c;
     };
     const cand = [];
-    for (let r = 0; r <= 190; r += 3) for (const deg of [0, -25, 25, -50, 50, -75, 75, -100, 100, 180, 155, -155, 130, -130, 90, -90]) {
+    for (let r = 0; r <= 24; r += 3) for (const deg of [0, -25, 25, -50, 50, -75, 75, -100, 100, 180, 155, -155, 130, -130, 90, -90]) {
       const th = deg * Math.PI / 180, right = Math.abs(deg) <= 100;
       const x0 = right ? hx + 12 * ps + Math.max(0, r * Math.cos(th)) : hx - 12 * ps - lw + Math.min(0, r * Math.cos(th)), y0 = hy + r * Math.sin(th) - lh / 2;
       if (x0 < VX + 8 || x0 + lw > W - 8 || y0 < topY || y0 + lh > H - 8) continue;
       cand.push({ x0, y0, right, r, hits: hitsBox(x0, y0, 4) });
     }
-    const free = cand.filter(c => !c.hits).sort((u, v) => u.r - v.r), beside = cand.filter(c => c.r <= 24).sort((u, v) => u.hits - v.hits || u.r - v.r);   // a clear spot (nearest first), else the least crossed spot right beside the pin
-    const pick = free[0] || beside[0] || { x0: hx + 12 * ps, y0: hy - lh / 2, right: true, r: 0, hits: 1 };
-    if (pick.hits) { t.setAttribute('class', 'lbl'); t.style.strokeWidth = '2.5px'; }   // no clear spot at all: fall back to a slim halo
+    cand.sort((u, v) => u.hits - v.hits || u.r - v.r);
+    const pick = cand[0] || { x0: hx + 12 * ps, y0: hy - lh / 2, right: true, r: 0, hits: 1 };
+    if (pick.hits) { t.setAttribute('class', 'lbl'); t.style.strokeWidth = '2.5px'; }
     const left = !pick.right, lx = left ? pick.x0 + lw : pick.x0, ly = pick.y0 + lh / 2;
-    if (!pick.hits && pick.r > 24) {                                // the clear spot is some way off: a hairline leader joins the label to the pin head (the usual callout)
-      const nx = Math.max(pick.x0, Math.min(hx, pick.x0 + lw)), ny = Math.max(pick.y0, Math.min(hy, pick.y0 + lh)), dl = Math.hypot(nx - hx, ny - hy) || 1;
-      const ux = (nx - hx) / dl, uy = (ny - hy) / dl, sx = hx + ux * 8 * ps, sy = hy + uy * 8 * ps, ex = nx - ux * 4, ey = ny - uy * 4;
-      const loc = (x, y) => r1(cm + (x - cm) / ps) + ' ' + r1(cy + (y - cy) / ps);
-      el('path', { d: `M${loc(sx, sy)}L${loc(ex, ey)}`, class: 'ink', 'stroke-opacity': 0.6, 'vector-effect': 'non-scaling-stroke' }, m);
-    }
     t.setAttribute('x', r1(cm + (lx - cm) / ps)); t.setAttribute('y', r1(cy + (ly - cy) / ps));
     t.setAttribute('text-anchor', left ? 'end' : 'start');
     const hx0 = Math.min(cm - 14, cm + (Math.min(lx, left ? lx - lw : lx) - cm) / ps), hx1 = Math.max(cm + 14, cm + (Math.max(lx + (left ? 0 : lw), lx) - cm) / ps), hy0 = Math.min(cy - 20, cy + (ly - lh / 2 - cy) / ps);
