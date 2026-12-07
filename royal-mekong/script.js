@@ -109,6 +109,11 @@
         for (const d of cars) {
           if (d === c) continue;
           const dx = d.x - c.x, dy = d.y - c.y;
+          if (o.smooth && d.rt === c.rt) {                                        // two cars on the same route (a circuit): the one behind keeps its distance along the route, round the corners too
+            let ds = d.s - c.s; if (ds < 0) ds += c.rt.len;
+            if (ds <= o.slow) tgt = Math.min(tgt, c.v0 * Math.min(1, Math.max(0, (ds - o.stop) / (o.slow - o.stop))));
+            continue;
+          }
           if (c.cx * d.cx + c.cy * d.cy > o.same) {                               // roughly the same direction: wait for the car in front
             const along = dx * c.cx + dy * c.cy, side = Math.abs(dx * c.cy - dy * c.cx);
             const back = -(dx * d.cx + dy * d.cy);                                // would the other car also count me as ahead of it (two lanes meeting at a shallow angle)? then only one of us waits
@@ -123,11 +128,12 @@
             if (Math.abs(den) > 0.15) {
               const u = (dx * d.cy - dy * d.cx) / den, wd = (dx * c.cy - dy * c.cx) / den;   // u: my distance to the crossing; wd: the other car's (negative once it has gone past)
               if (u > -2) {
-                const ta = Math.max(0, wd) / d.v0, tb = Math.max(0, u) / c.v0;
-                const w = Math.min(1, Math.max(0, 1 - (Math.abs(ta - tb) - 1200) / 1000)) * Math.min(1, Math.max(0, (wd + 14) / 10));   // 1 when we'd be there about together, fading out smoothly either way
+                const ta = Math.max(0, wd) / Math.max(d.v, 0.004), tb = Math.max(0, u) / c.v0;      // the other car's real speed counts: a car creeping round a corner is in the junction for longer
+                const together = Math.min(1, Math.max(0, 1 - (Math.abs(ta - tb) - 1800) / 1500)), inside = Math.min(1, Math.max(0, (18 - Math.abs(wd)) / 5));   // together: 1 when we'd be there at about the same time; inside: the other car is in the junction right now
+                const w = Math.max(together, inside) * Math.min(1, Math.max(0, (wd + 14) / 10));   // fades out smoothly once it has gone by
                 // give way by stopping a car's length before the crossing, at a speed that still lets the car brake gently to rest there
                 const room = Math.max(0, u - o.clear * 1.1), vs = Math.sqrt(2 * 0.6 * (o.dec || 0.0004) * room);
-                tgt = Math.min(tgt, tgt + w * (Math.min(tgt, vs) - tgt));
+                if (!(c.v > 0.012 && room < c.v * c.v / (2 * (o.dec || 0.0004)) * 0.5 && ta > 400)) tgt = Math.min(tgt, tgt + w * (Math.min(tgt, vs) - tgt));   // too close to stop gently: keep going and clear the junction, unless the other car is already in it
               }
             }
           } else if (d.id < c.id && !(c.free > 0)) {                              // crossing: the lower number goes first. Look 1.5 s ahead for a meeting.
@@ -607,7 +613,7 @@
         const o = P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [p[0] - (b[1] - a[1]) / l * lo, p[1] + (b[0] - a[0]) / l * lo]; });
         for (let i = 1; i < n; i++) dots(pts, o[i - 1][0], o[i - 1][1], o[i][0], o[i][1]);
         let best = [], cur = [];
-        for (const p of pts) { if (inView(p[0], p[1], 10)) cur.push(p); else { if (cur.length > best.length) best = cur; cur = []; } }
+        for (const p of pts) { if (inView(p[0], p[1], 60)) cur.push(p); else { if (cur.length > best.length) best = cur; cur = []; } }
         if (cur.length > best.length) best = cur;
         if (best.length > 120) (rd.w >= 18 ? mainLanes : sideLanes).push(route(best, 8));
       }
@@ -642,7 +648,7 @@
       const cuts = [];                                              // cuts[k]: where leg k meets leg k+1
       for (let k = 0; k < m; k++) { const c = cross(legs[k], legs[(k + 1) % m], k ? cuts[k - 1][1] + 1 : 1); if (!c) break; cuts.push(c); }
       if (cuts.length < m || cuts[m - 1][1] >= cuts[0][0]) continue;
-      if (!cuts.every(c => c[2][0] > VX - 6 && c[2][0] < W + 6 && c[2][1] > 70 && c[2][1] < H)) continue;   // every corner on the drawing, clear of the text column
+      if (cuts.filter(c => c[2][0] > VX + 8 && c[2][0] < W - 8 && c[2][1] > 96 && c[2][1] < H - 8).length < 2) continue;   // at least two corners where they can be seen (a corner under the text column is fine: the car is simply out of sight there)
       let loop = [];
       const corner = [];                                            // indices of the corner points in the loop
       for (let k = 0; k < m; k++) {
@@ -657,7 +663,7 @@
       for (let c = 0; c < corner.length; c++) corner[c] = (corner[c] - shift + total) % total;
       corner.sort((u, v) => v - u);
       const pd = (i, j) => Math.hypot(loop[i][0] - loop[j][0], loop[i][1] - loop[j][1]);
-      const inside = (x, y) => roads.some(q => dist(q, x, y)[0] <= q.hw - 0.8);
+      const inside = (x, y) => roads.some(q => dist(q, x, y)[0] <= q.hw - 1.4);   // the whole car body (2px either side of its middle) stays inside the road
       const fil = corner.map((ci, c) => {
         const nb = Math.min(pd(ci, corner[(c + 1) % corner.length]), pd(ci, corner[(c + corner.length - 1) % corner.length]));
         let a0 = ci, b0 = ci;
@@ -693,7 +699,7 @@
     const cars = [];
     for (let n = 0; n < lanes.length; n++) {
       const v0 = 0.02 + r() * 0.025;                               // px per millisecond (20 to 45 px a second)
-      cars.push({ id: n, rt: lanes[order[n]], s: 0, v0, v: v0, free: 0, wait: 0, n: el('rect', { x: -4, y: -1.5, width: 8, height: 3, 'fill-opacity': 0.6, class: 'solid-ink' }, L.mid), b: lights(L, 16, 4, 0) });
+      cars.push({ id: n, rt: lanes[order[n]], s: 0, v0, v: v0, free: 0, wait: 0, n: el('rect', { x: -4.5, y: -2, width: 9, height: 4, 'fill-opacity': 0.9, class: 'solid-ink' }, L.mid), b: lights(L, 18, 4.5, 0, 4.5) });
     }
     const place = (c, x, y, a) => {
       const deg = a * 180 / Math.PI;
