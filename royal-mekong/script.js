@@ -521,7 +521,7 @@
       }
       for (const p of got) {
         let a = p[2] * 180 / Math.PI; if (a > 90) a -= 180; if (a <= -90) a += 180;
-        const t = el('text', { x: 0, y: 0, 'text-anchor': 'middle', 'dominant-baseline': 'central', class: 'lbl', transform: `translate(${r1(p[0])} ${r1(p[1])}) rotate(${r1(a)})` }, tags);
+        const t = el('text', { x: 0, y: rd.w >= 18 ? r1(rd.hw * 0.5) : -1.2, 'text-anchor': 'middle', 'dominant-baseline': 'central', class: 'st', transform: `translate(${r1(p[0])} ${r1(p[1])}) rotate(${r1(a)})` }, tags);
         t.textContent = rd.name;
       }
     }
