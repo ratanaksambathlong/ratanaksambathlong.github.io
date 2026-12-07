@@ -430,6 +430,16 @@
     for (const rd of roads) for (const i of [0, 1]) {
       if (rd.ext[i]) continue;                                     // these run off the drawing
       const P = rd.pts, e = i ? P[P.length - 1] : P[0], n = i ? P[P.length - 2] : P[1], l = Math.hypot(e[0] - n[0], e[1] - n[1]) || 1, d = [(e[0] - n[0]) / l, (e[1] - n[1]) / l];
+      const onStreet = roads.some(q => {                           // the end is already on a street at least as wide: nothing to join (without this it would run on through that street to the next one)
+        if (q === rd || q.hw < rd.hw - 0.01) return false;
+        for (let k = 1; k < q.pts.length; k++) {
+          const a = q.pts[k - 1], b = q.pts[k], sx = b[0] - a[0], sy = b[1] - a[1], l2 = sx * sx + sy * sy;
+          let u = l2 ? ((e[0] - a[0]) * sx + (e[1] - a[1]) * sy) / l2 : 0; u = u < 0 ? 0 : u > 1 ? 1 : u;
+          if (Math.hypot(a[0] + u * sx - e[0], a[1] + u * sy - e[1]) < q.hw + 2) return true;
+        }
+        return false;
+      });
+      if (onStreet) continue;
       let best = null;
       for (const q of roads) {
         if (q === rd || q.hw < rd.hw - 0.01) continue;
