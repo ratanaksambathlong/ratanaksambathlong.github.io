@@ -49,7 +49,7 @@
   // A car follows a route (a smooth line it drives along, round the roundabout where there is one) and never
   // disappears. It keeps its distance: behind another car on the same line it slows down; where two roads cross,
   // the car with the lower number goes first and the other waits a moment. Cars only reappear at the edge of the screen.
-  const route = (pts, soft) => {
+  const route = (pts, soft, turns) => {
     pts = pts.filter((p, i) => i === 0 || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 1e-6);   // a repeated point would give a zero-length piece with no heading
     if (soft) {                                                   // round the corners: each point moves to the average of its neighbours
       pts = pts.map((p, i) => {
@@ -62,14 +62,35 @@
     const cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
     const len = cum[cum.length - 1];
+    // turns: the speed a car may keep on each stretch of this route so that it never swings round faster than about 70 degrees a second
+    const hv = pts.map((p, i) => {                                 // heading at each point: the average direction of the pieces on either side
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+      return Math.atan2(b[1] - a[1], b[0] - a[0]);
+    });
+    let vm = null;
+    if (turns) {
+      const hd = (i) => Math.atan2(pts[Math.min(i + 1, pts.length - 1)][1] - pts[i][1], pts[Math.min(i + 1, pts.length - 1)][0] - pts[i][0]);
+      const cap = pts.map((_, i) => {
+        const a = Math.max(0, i - 4), b = Math.min(pts.length - 2, i + 4);
+        let d = Math.abs(hd(b) - hd(a)); if (d > Math.PI) d = 2 * Math.PI - d;
+        const l = cum[b] - cum[a] || 1;
+        return d < 0.02 ? 1 : Math.min(1, 0.0012 * l / d);         // radians a millisecond: 0.0012 is about 70 degrees a second; px/ms = rate / curvature
+      });
+      vm = s => {                                                  // slowest allowed speed over the next 14 px
+        let m = 1;
+        for (let i = Math.floor(Math.min(Math.max(s, 0), len) / (len / (pts.length - 1 || 1))); i < pts.length && cum[i] < s + 14; i++) m = Math.min(m, cap[i]);
+        return m;
+      };
+    }
     return {
-      len,
+      len, vmax: vm,
       at(s) {
         s = Math.min(Math.max(s, 0), len - 1e-6);
         let a = 0, b = cum.length - 1;
         while (b - a > 1) { const m = (a + b) >> 1; if (cum[m] <= s) a = m; else b = m; }
         const f = (s - cum[a]) / ((cum[b] - cum[a]) || 1), p = pts[a], q = pts[b];
-        return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, Math.atan2(q[1] - p[1], q[0] - p[0])];
+        let dh = hv[b] - hv[a]; if (dh > Math.PI) dh -= 2 * Math.PI; else if (dh < -Math.PI) dh += 2 * Math.PI;
+        return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, hv[a] + dh * f];   // the heading eases from one point's heading to the next, so the nose swings smoothly
       }
     };
   };
@@ -82,7 +103,7 @@
       const h = Math.min(dt, 33); dt -= h;
       for (const c of cars) { const q = c.rt.at(c.s); c.x = q[0]; c.y = q[1]; c.a = q[2]; c.cx = Math.cos(q[2]); c.cy = Math.sin(q[2]); }
       for (const c of cars) {
-        let tgt = c.v0;
+        let tgt = c.rt.vmax ? Math.max(0.005, Math.min(c.v0, c.rt.vmax(c.s))) : c.v0;
         for (const d of cars) {
           if (d === c) continue;
           const dx = d.x - c.x, dy = d.y - c.y;
@@ -609,33 +630,42 @@
         corner.push(loop.length); loop.push(into[2]);
         for (let i = into[1]; i < out[0]; i++) loop.push(legs[k][i]);
       }
-      // round every corner with a curve that starts and ends 20px away, so a car swings through the turn and its headlights follow gently
+      // Round every corner with a true circular arc that touches both lane lines. The radius is the biggest (up to 16px) whose whole arc stays inside the roads,
+      // so a car never cuts across a building; where the roads are narrow the radius is small and route() slows the car down to keep the swing of the nose gentle.
       const shift = Math.floor((corner[1] - corner[0]) / 2), total = loop.length;
       loop = loop.slice(shift).concat(loop.slice(0, shift));        // start half way along the first street so that every corner has road on both sides
       for (let c = 0; c < corner.length; c++) corner[c] = (corner[c] - shift + total) % total;
       corner.sort((u, v) => v - u);
-      const dist = (i, j) => Math.hypot(loop[i][0] - loop[j][0], loop[i][1] - loop[j][1]);
+      const pd = (i, j) => Math.hypot(loop[i][0] - loop[j][0], loop[i][1] - loop[j][1]);
+      const inside = (x, y) => roads.some(q => dist(q, x, y)[0] <= q.hw - 0.8);
       const fil = corner.map((ci, c) => {
-        const nb = Math.min(dist(ci, corner[(c + 1) % corner.length]), dist(ci, corner[(c + corner.length - 1) % corner.length]));
+        const nb = Math.min(pd(ci, corner[(c + 1) % corner.length]), pd(ci, corner[(c + corner.length - 1) % corner.length]));
         let a0 = ci, b0 = ci;
-        while (a0 > 0 && dist(a0, ci) < 12) a0--;
-        while (b0 < loop.length - 1 && dist(b0, ci) < 12) b0++;
-        const v1 = [loop[a0][0] - loop[ci][0], loop[a0][1] - loop[ci][1]], v2 = [loop[b0][0] - loop[ci][0], loop[b0][1] - loop[ci][1]];
-        const phi = Math.acos(Math.max(-1, Math.min(1, (v1[0] * v2[0] + v1[1] * v2[1]) / (Math.hypot(...v1) * Math.hypot(...v2))))), sh = Math.sin(phi / 2), ch = Math.cos(phi / 2);
-        // a quadratic curve with arms t has a tightest radius of t*sh*sh/ch; ask for about 10px, but never use more than 45% of the street between two corners
-        const t = Math.min(Math.max(24, 10 * ch / (sh * sh)), 56, nb * 0.45);
+        while (a0 > 0 && pd(a0, ci) < 10) a0--;
+        while (b0 < loop.length - 1 && pd(b0, ci) < 10) b0++;
+        const C = loop[ci], l1 = Math.hypot(C[0] - loop[a0][0], C[1] - loop[a0][1]) || 1, l2 = Math.hypot(loop[b0][0] - C[0], loop[b0][1] - C[1]) || 1;
+        const u1 = [(C[0] - loop[a0][0]) / l1, (C[1] - loop[a0][1]) / l1], u2 = [(loop[b0][0] - C[0]) / l2, (loop[b0][1] - C[1]) / l2];
+        const cr = u1[0] * u2[1] - u1[1] * u2[0], th = Math.acos(Math.max(-1, Math.min(1, u1[0] * u2[0] + u1[1] * u2[1]))), sg = cr >= 0 ? 1 : -1;
+        let best = null;
+        for (let R = 16; R >= 3 && !best; R--) {
+          const T = R * Math.tan(th / 2);
+          if (T > nb * 0.45) continue;
+          const P1 = [C[0] - u1[0] * T, C[1] - u1[1] * T], O = [P1[0] + -u1[1] * sg * R, P1[1] + u1[0] * sg * R];
+          const a1 = Math.atan2(P1[1] - O[1], P1[0] - O[0]), arc = [];
+          const n = Math.max(4, Math.ceil(R * th / 1.5));
+          let ok = true;
+          for (let k = 0; k <= n; k++) { const an = a1 + sg * th * k / n, x = O[0] + R * Math.cos(an), y = O[1] + R * Math.sin(an); arc.push([x, y]); if (R > 3 && !inside(x, y)) { ok = false; break; } }
+          if (ok) best = { arc, T };
+        }
+        if (!best) { const T = Math.min(3 * Math.tan(th / 2), nb * 0.45), P1 = [C[0] - u1[0] * T, C[1] - u1[1] * T], O = [P1[0] + -u1[1] * sg * 3, P1[1] + u1[0] * sg * 3], a1 = Math.atan2(P1[1] - O[1], P1[0] - O[0]), arc = []; for (let k = 0; k <= 6; k++) { const an = a1 + sg * th * k / 6; arc.push([O[0] + 3 * Math.cos(an), O[1] + 3 * Math.sin(an)]); } best = { arc, T }; }
         let i0 = ci, i1 = ci;
-        while (i0 > 0 && dist(i0, ci) < t) i0--;
-        while (i1 < loop.length - 1 && dist(i1, ci) < t) i1++;
-        return { ci, i0, i1 };
+        while (i0 > 0 && pd(i0, ci) < best.T) i0--;
+        while (i1 < loop.length - 1 && pd(i1, ci) < best.T) i1++;
+        return { ci, i0, i1, arc: best.arc };
       });
-      for (const { ci, i0, i1 } of fil) {                           // highest corner first, so the lower indices stay valid
-        const C = loop[ci], A = loop[i0], B = loop[i1], curve = [];
-        for (let u = 0; u <= 1.0001; u += 1 / 24) curve.push([(1 - u) * (1 - u) * A[0] + 2 * (1 - u) * u * C[0] + u * u * B[0], (1 - u) * (1 - u) * A[1] + 2 * (1 - u) * u * C[1] + u * u * B[1]]);
-        loop.splice(i0, i1 - i0 + 1, ...curve);
-      }
+      for (const { i0, i1, arc } of fil) loop.splice(i0, i1 - i0 + 1, ...arc);     // highest corner first, so the lower indices stay valid
       loop.push(loop[0]);
-      circuits.push(route(loop, 3));
+      circuits.push(route(loop, 0, true));
     }
     lanes.push(...mainLanes.slice(0, 5), ...sideLanes.slice(0, 2));
     for (const c of circuits) lanes.push(c, c);
