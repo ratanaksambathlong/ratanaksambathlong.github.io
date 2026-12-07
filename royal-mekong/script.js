@@ -699,7 +699,7 @@
     const cars = [];
     for (let n = 0; n < lanes.length; n++) {
       const v0 = 0.02 + r() * 0.025;                               // px per millisecond (20 to 45 px a second)
-      cars.push({ id: n, rt: lanes[order[n]], s: 0, v0, v: v0, free: 0, wait: 0, n: el('rect', { x: -4.5, y: -2, width: 9, height: 4, 'fill-opacity': 0.9, class: 'solid-ink' }, L.mid), b: lights(L, 18, 4.5, 0, 4.5) });
+      cars.push({ id: n, rt: lanes[order[n]], s: 0, v0, v: v0, free: 0, wait: 0, n: el('rect', { x: -4.5, y: -2, width: 9, height: 4, class: 'solid-ink car' }, L.mid), b: lights(L, 18, 4.5, 0, 4.5) });
     }
     const place = (c, x, y, a) => {
       const deg = a * 180 / Math.PI;

@@ -52,6 +52,10 @@ body {
 #bg .bld { fill: var(--bg); }
 #bg .lit { stroke: var(--accent); }
 #bg .solid-ink { fill: rgb(var(--ink-rgb)); stroke: none; }
+/* the vehicles on the Contact map: soft, so they read as traffic and not as heavy marks */
+#bg .car { fill-opacity: 0.5; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #bg .car { fill-opacity: 0.75; } }
+:root[data-theme="dark"] #bg .car { fill-opacity: 0.75; }
 #bg .solid { fill: var(--accent); stroke: none; }
 #bg .hole { fill: var(--bg); stroke: none; }
 #bg .sc { stop-color: var(--bg); }
