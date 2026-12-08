@@ -427,8 +427,11 @@
   // Contact: the real streets around the head office (No. 81, Street 315, Toul Kork), drawn by hand as a schematic, not to scale.
   // Street numbers: the map's own names. Street 317, St 315 and Street 313 run side by side at a diagonal, Street 592 crosses them,
   // Street 598 runs north to south on the left. Units below are px of a reference view with the head office at 548, 655.
-  function location(L) {
+  function location(L0) {
     const r = rng(4), HO = [548, 672];
+    // everything is drawn into groups that zoom and pan together (see view below)
+    const L = {};
+    for (const n of ['back', 'art', 'mid', 'top']) L[n] = el('g', { class: 'zm' }, L0[n]);
     // Traced from the Google Maps screenshot of the area (1441 x 1055 px, the head office pin tip at HO): each street was fitted to the road pixels
     // of the screenshot, and every end that meets another street stops exactly on that street's middle line.
     // [name ('' for the unnamed lanes), width in the screenshot (one per stretch when it changes), [points], how far an end runs on past the drawing's edge (-1: a dead end)]
@@ -737,7 +740,7 @@
     el('path', { d: bd, 'stroke-opacity': 0.28 }, art);
 
     // street names, along the streets, where there is room (not near a crossing or the pin)
-    const fs = Math.max(10, Math.min(12, 10 * s)), tags = el('g', { 'fill-opacity': 0.5, 'font-size': r1(fs), 'letter-spacing': 0.4 }, L.mid), nameSegs = [];
+    const fs = Math.max(10, Math.min(12, 10 * s)), tags = el('g', { 'fill-opacity': 0.5, 'font-size': r1(fs), 'letter-spacing': 0.4 }, L.mid), nameSegs = [], names = [];
     for (const rd of roads) {
       if (!rd.name) continue;                                      // the unnamed lanes carry no name
       const tl = rd.name.length * fs * 0.6, run = [];
@@ -757,6 +760,7 @@
         let a = p[2] * 180 / Math.PI; if (a > 90) a -= 180; if (a <= -90) a += 180;
         const t = el('text', { x: 0, y: -1.2, 'text-anchor': 'middle', 'dominant-baseline': 'central', class: 'st', transform: `translate(${r1(p[0])} ${r1(p[1])}) rotate(${r1(a)})` }, tags);
         t.textContent = rd.name;
+        names.push([t, `translate(${r1(p[0])} ${r1(p[1])}) rotate(${r1(a)})`, p[0], p[1], Math.abs(Math.cos(a * Math.PI / 180)) * tl / 2 + 6, Math.abs(Math.sin(a * Math.PI / 180)) * tl / 2 + 6]);
         const ca = Math.cos(a * Math.PI / 180) * tl / 2, sa = Math.sin(a * Math.PI / 180) * tl / 2;
         nameSegs.push([p[0] - ca, p[1] - sa, p[0] + ca, p[1] + sa]);
       }
@@ -960,11 +964,52 @@
       ring.setAttribute('stroke-opacity', r1(0.5 * Math.pow(1 - ph, 1.5) * 100) / 100);
     };
     setRing(0);
+    // Zoom and pan. The drawing above is the whole view at zoom 1; on screen a point p shows at p * z + (x, y). The view never shows
+    // more than zoom 1 does, so there is never an empty edge, and it opens a bit closer with the pin in the middle of the open map area.
+    // Street names and the pin keep their size; lines keep their width (vector-effect in style.css).
+    const zMax = 4.5, top = bar ? bar.offsetHeight : 90;
+    const fit = (z, x, y) => { z = Math.min(zMax, Math.max(1, z)); return [z, Math.min(VX * (1 - z), Math.max(W * (1 - z), x)), Math.min(0, Math.max(H * (1 - z), y))]; };
+    const home = () => { const z = 1.4; return fit(z, (VX + W) / 2 - cm * z, (top + H) / 2 - cy * z); };
+    let [vz, vx, vy] = home(), goal = [vz, vx, vy], anchor = null;
+    const show = () => {
+      const groups = svg.querySelectorAll('g.zm');                 // includes the orange copy under the spotlight
+      const mt = `matrix(${vz.toFixed(4)} 0 0 ${vz.toFixed(4)} ${vx.toFixed(2)} ${vy.toFixed(2)})`, k = (1 / vz).toFixed(4);
+      for (const g of groups) g.setAttribute('transform', mt);
+      for (const [t, tf, px, py, ex, ey] of names) {                // a name that would be cut by an edge of the map is left out
+        const qx = px * vz + vx, qy = py * vz + vy;
+        t.setAttribute('transform', `${tf} scale(${k})`);
+        t.style.display = qx - ex > VX + 4 && qx + ex < W - 4 && qy - ey > top + 4 && qy + ey < H - 4 ? '' : 'none';
+      }
+      m.setAttribute('transform', `translate(${r1(cm)} ${r1(cy)}) scale(${(ps / vz).toFixed(4)}) translate(${-r1(cm)} ${-r1(cy)})`);
+    };
+    const view = {
+      // zoom by a factor around a point on screen: eased unless now
+      by(f, fx, fy, now) {
+        const [z0, x0, y0] = goal, z = Math.min(zMax, Math.max(1, z0 * f)), bx = (fx - x0) / z0, by = (fy - y0) / z0;
+        goal = fit(z, fx - bx * z, fy - by * z); anchor = [fx, fy, bx, by];
+        if (now || reduce) { [vz, vx, vy] = goal; anchor = null; show(); }
+      },
+      pan(dx, dy) { [vz, vx, vy] = fit(vz, vx + dx, vy + dy); goal = [vz, vx, vy]; anchor = null; show(); },
+      reset(now) { goal = home(); anchor = null; if (now || reduce) { [vz, vx, vy] = goal; show(); } },
+      pin() { const b = hitBox.getBoundingClientRect(); return b; },
+      url: mapUrl ? mapUrl.href : null,
+      // about a quarter of a second to settle, the zoom stays on the point it was asked for
+      step(dt) {
+        if (Math.abs(goal[0] - vz) < 1e-4 && Math.abs(goal[1] - vx) < 0.05 && Math.abs(goal[2] - vy) < 0.05) { if (vz !== goal[0] || vx !== goal[1] || vy !== goal[2]) { [vz, vx, vy] = goal; show(); } return; }
+        const k = 1 - Math.exp(-dt / 70);
+        vz = Math.exp(Math.log(vz) + (Math.log(goal[0]) - Math.log(vz)) * k);
+        if (anchor) [vz, vx, vy] = fit(vz, anchor[0] - anchor[2] * vz, anchor[1] - anchor[3] * vz);
+        else { vx += (goal[1] - vx) * k; vy += (goal[2] - vy) * k; }
+        show();
+      }
+    };
+    show();
     return {
       spotR: Math.min(250, (W - VX) * 0.45),
-      idle: tm => [(VX + W) / 2 + (W - VX) * 0.3 * Math.sin(tm * 0.00035), H / 2 + H * 0.2 * Math.sin(tm * 0.0005 + 1)],
+      view,
+      idle: () => [cm * vz + vx, cy * vz + vy],                     // when the pointer is away, the spotlight rests on the pin
       ring: tm => { if (!reduce) setRing(tm); },                   // called every frame, so the pulse is as smooth as the CSS ones
-      update(sx, sy, tm, dt) { if (!reduce) { drive(cars, dt, gap, place); cars.forEach(steer); } }
+      update(sx, sy, tm, dt) { view.step(dt); if (!reduce) { drive(cars, dt, gap, place); cars.forEach(steer); } }
     };
   }
 
@@ -1409,7 +1454,86 @@
   onScroll();
 
 
+  // Contact map: zoom with the wheel, a pinch, or Ctrl/Cmd with + or -, and drag to move around. A see-through pad over the map area
+  // (right of the text column, under the header) takes these, so the text column scrolls and selects as before.
+  const pad = kind === 'location' ? document.createElement('div') : null;
+  const placePad = () => {
+    if (!pad) return;
+    const on = !!(scene && scene.view);
+    pad.style.display = on ? '' : 'none';
+    if (on) { pad.style.left = VX + 'px'; pad.style.top = (bar ? bar.offsetHeight : 90) + 'px'; }
+  };
+  if (pad) {
+    pad.className = 'map-pad'; pad.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(pad);
+    const V = () => scene && scene.view;
+    const onPin = (x, y) => { const v = V(), b = v && v.url && v.pin(); return !!b && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom; };
+    const touches = new Map();
+    let moved = 0, lastTap = 0, pinch = null, over = null;
+    pad.addEventListener('wheel', e => {
+      const v = V(); if (!v) return;
+      e.preventDefault(); lastInput = performance.now();
+      const d = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? H : 1);
+      v.by(Math.exp(-d * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX, e.clientY, false);   // a trackpad pinch comes as a wheel with Ctrl held
+    }, { passive: false });
+    // Safari on a Mac sends a trackpad pinch as gesture events
+    let g0 = 1;
+    pad.addEventListener('gesturestart', e => { e.preventDefault(); g0 = 1; });
+    pad.addEventListener('gesturechange', e => { e.preventDefault(); const v = V(); if (v) { v.by(e.scale / g0, e.clientX, e.clientY, true); g0 = e.scale; lastInput = performance.now(); } });
+    pad.addEventListener('gestureend', e => e.preventDefault());
+    pad.addEventListener('pointerdown', e => {
+      if (!V()) return;
+      pad.setPointerCapture(e.pointerId);
+      touches.set(e.pointerId, [e.clientX, e.clientY]);
+      if (touches.size === 1) moved = 0;
+      if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); }
+      pad.classList.add('drag');
+    });
+    pad.addEventListener('pointermove', e => {
+      const v = V(); if (!v) return;
+      if (!touches.has(e.pointerId)) { pad.classList.toggle('pin', onPin(e.clientX, e.clientY)); return; }
+      const before = [...touches.values()], p0 = touches.get(e.pointerId);
+      touches.set(e.pointerId, [e.clientX, e.clientY]);
+      lastInput = performance.now();
+      if (touches.size === 1) { moved += Math.hypot(e.clientX - p0[0], e.clientY - p0[1]); v.pan(e.clientX - p0[0], e.clientY - p0[1]); }
+      else if (touches.size === 2 && pinch) {                       // two fingers: zoom around their middle and move with it
+        const [a, b] = [...touches.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        const m0 = [(before[0][0] + before[1][0]) / 2, (before[0][1] + before[1][1]) / 2], m1 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        moved = 99;
+        v.pan(m1[0] - m0[0], m1[1] - m0[1]);
+        v.by(d / pinch, m1[0], m1[1], true); pinch = d;
+      }
+    });
+    const up = e => {
+      if (!touches.has(e.pointerId)) return;
+      touches.delete(e.pointerId);
+      if (touches.size < 2) pinch = null;
+      if (touches.size) return;
+      pad.classList.remove('drag');
+      const v = V(); if (!v || e.type === 'pointercancel' || moved > 6) return;
+      // a tap or click that did not move: the pin opens the map link; two quick taps on the map go back to the opening view
+      if (onPin(e.clientX, e.clientY)) { window.open(v.url, '_blank', 'noopener'); return; }
+      const now = performance.now();
+      if (now - lastTap < 350) { v.reset(false); lastTap = 0; } else lastTap = now;
+    };
+    pad.addEventListener('pointerup', up);
+    pad.addEventListener('pointercancel', up);
+    pad.addEventListener('pointerenter', e => { over = [e.clientX, e.clientY]; });
+    pad.addEventListener('pointerleave', () => { over = null; pad.classList.remove('pin'); });
+    pad.addEventListener('pointermove', e => { over = [e.clientX, e.clientY]; });
+    // Ctrl/Cmd with + or -: zooms the map while the pointer is over it; anywhere else the browser zooms the page as usual
+    document.addEventListener('keydown', e => {
+      const v = V();
+      if (!v || !over || !(e.ctrlKey || e.metaKey)) return;
+      const k = e.key === '+' || e.key === '=' ? 1.3 : e.key === '-' || e.key === '_' ? 1 / 1.3 : 0;
+      if (!k) return;
+      e.preventDefault(); lastInput = performance.now();
+      v.by(k, over[0], over[1], false);
+    });
+  }
+
   build();
+  placePad();
   let sx = 0, sy = 0;
   if (scene) [sx, sy] = scene.idle(0);
   const still = () => {
@@ -1423,6 +1547,7 @@
     const w = window.innerWidth, h = window.innerHeight;
     if (w === W && h <= H && H - h < 200) return;
     build();
+    placePad();
     if (scene) [sx, sy] = scene.idle(0);
     if (reduce) still();
   });
