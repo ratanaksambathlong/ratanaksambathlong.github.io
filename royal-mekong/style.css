@@ -62,6 +62,11 @@ body {
 #bg text { fill: rgb(var(--ink-rgb)); font-size: 12px; font-family: inherit; }
 #bg .lbl { paint-order: stroke; stroke: var(--bg); stroke-width: 5px; stroke-linejoin: round; }
 #bg a { pointer-events: auto; cursor: pointer; }
+/* Contact map: lines keep their width when the map is zoomed; the see-through pad over the map takes the wheel, pinch and drag */
+#bg .zm path { vector-effect: non-scaling-stroke; }
+.map-pad { position: fixed; right: 0; bottom: 0; z-index: 2; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; }
+.map-pad.drag { cursor: grabbing; }
+.map-pad.pin { cursor: pointer; }
 #bg .hit { fill: transparent; stroke: none; pointer-events: all; }
 #bg .ring { stroke-width: 1.6; }
 #bg .grown { transition: stroke 0.9s ease, stroke-opacity 0.9s ease; }
