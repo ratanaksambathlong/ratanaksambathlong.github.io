@@ -67,6 +67,13 @@ body {
 #bg .grown { transition: stroke 0.9s ease, stroke-opacity 0.9s ease; }
 #bg .plotfx { opacity: 0; transition: opacity 0.3s ease; }
 #bg .plotfx.on { opacity: 1; }
+/* Services: the band of the hovered service lights up softly (eases in and out, also with reduced motion) */
+#bg .zhl { fill: var(--accent); fill-opacity: 0; stroke: var(--accent); stroke-opacity: 0; stroke-width: 1; transition: fill-opacity 0.5s ease, stroke-opacity 0.5s ease; pointer-events: none; }
+#bg .zhl.on { fill-opacity: 0.06; stroke-opacity: 0.22; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #bg .zhl.on { fill-opacity: 0.1; } }
+:root[data-theme="dark"] #bg .zhl.on { fill-opacity: 0.1; }
+#bg .zlbl { transition: fill-opacity 0.5s ease; }
+#bg .zlbl.on { fill-opacity: 0.95; }
 #bg .hatchln { transition: stroke-opacity 0.3s ease; }
 #bg .hatchln.on { stroke-opacity: 0.55; }
 #bg .beam { display: none; }   /* car lights: dark mode only */
