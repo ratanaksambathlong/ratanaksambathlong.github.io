@@ -1001,9 +1001,25 @@
     let sep = '';
     for (let i = 1; i < 4; i++) sep += seg(VX + 12, bandY(i), W - 12, bandY(i));
     el('path', { d: sep, 'stroke-opacity': 0.22, 'stroke-dasharray': '3 5' }, art);
+    // hovering a service in the list lights its band: a faint wash, a clearer label (eased by CSS, see .zhl and .zlbl)
+    const wash = [], tags = [];
     ['Roads', 'Bridges', 'Buildings', 'Water works'].forEach((n, i) => {
-      const t = el('text', { x: VX + 16, y: r1(bandY(i) + 20), 'fill-opacity': 0.55, class: 'lbl', 'font-size': 11, 'letter-spacing': '0.14em' }, L.top);
+      wash.push(el('rect', { x: VX + 1, y: r1(bandY(i)), width: r1(W - VX - 2), height: r1(bh), class: 'zhl' }, L.back));
+      const t = el('text', { x: VX + 16, y: r1(bandY(i) + 20), 'fill-opacity': 0.55, class: 'lbl zlbl', 'font-size': 11, 'letter-spacing': '0.14em' }, L.top);
       t.textContent = `0${i + 1}  ${n.toUpperCase()}`;
+      tags.push(t);
+    });
+    const light = k => { wash.forEach((w, i) => w.classList.toggle('on', i === k)); tags.forEach((t, i) => t.classList.toggle('on', i === k)); };
+    const rowsL = [...document.querySelectorAll('.rows > li')];
+    let tapped = -1, lastType = 'mouse';
+    rowsL.forEach((li, i) => {                                                    // the drawing is rebuilt when the window changes size: drop the old listeners first
+      if (li._zoneOff) li._zoneOff();
+      const ac = new AbortController(), o = { signal: ac.signal };
+      li._zoneOff = () => ac.abort();
+      li.addEventListener('pointerdown', e => { lastType = e.pointerType; }, o);
+      li.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') light(i); }, o);
+      li.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') light(-1); }, o);
+      li.addEventListener('click', () => { if (lastType !== 'mouse') { tapped = tapped === i ? -1 : i; light(tapped); } }, o);
     });
     const mid = i => bandY(i) + bh * 0.58;
     // 1 roads: paved to the left of xp (markings), a base course beyond it; a paver and cones at the join
