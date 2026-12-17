@@ -728,9 +728,6 @@
     };
     for (const L of outline) e += smooth(L);
     for (const rd of roads) if (rd.main) c += walk(rd, 0, true, 4);
-    const art = el('g', { class: 'ink' }, L.art);
-    el('path', { d: e, 'stroke-opacity': 0.3 }, art);
-    el('path', { d: c, 'stroke-opacity': 0.14, 'stroke-dasharray': '6 6' }, art);
 
     // the head office: a plot on the Street 315 frontage, turned to face it
     const st315 = roads.find(q => q.name === 'St 315'), bs = Math.max(1, s), pc = [ox, oy], ang315 = dist(st315, ox, oy)[1];
@@ -762,7 +759,10 @@
     }
     let bd = '';
     for (const b of blds) if (b !== pin && b.cx > VX - 40 && b.cx < W + 40) bd += poly(b);
-    el('path', { d: bd, 'stroke-opacity': 0.28 }, art);
+    // The street edges, the dashed middle lines and the buildings are the thin lines of this map. On many screens a 1 px line is drawn with only
+    // four samples per pixel, which makes it step in brightness along its length. So these lines are drawn on a canvas at double detail and
+    // shrunk to the screen (lineLayer, below); the names, the vehicles and the pin stay SVG on top of it.
+    const lines = lineLayer({ e, c, bd });
 
     // street names, along the streets, where there is room (not near a crossing or the pin)
     const fs = Math.max(10, Math.min(12, 10 * s)), tags = el('g', { 'fill-opacity': 0.5, 'font-size': r1(fs), 'letter-spacing': 0.4 }, L.mid), nameSegs = [], names = [];
@@ -997,7 +997,8 @@
     const home = () => { const z = 1.4; return fit(z, (VX + W) / 2 - cm * z, (top + H) / 2 - cy * z); };
     let [vz, vx, vy] = home(), goal = [vz, vx, vy], anchor = null;
     const show = () => {
-      const groups = svg.querySelectorAll('g.zm');                 // includes the orange copy under the spotlight
+      lines.view(vz, vx, vy);
+      const groups = svg.querySelectorAll('g.zm');
       const mt = `matrix(${vz.toFixed(4)} 0 0 ${vz.toFixed(4)} ${vx.toFixed(2)} ${vy.toFixed(2)})`, k = (1 / vz).toFixed(4);
       for (const g of groups) g.setAttribute('transform', mt);
       for (const [t, tf, px, py, ex, ey] of names) {                // a name that would be cut by an edge of the map is left out
@@ -1032,6 +1033,9 @@
     return {
       spotR: Math.min(250, (W - VX) * 0.45),
       view,
+      spotMove: (x, y) => lines.spot(x, y, Math.min(250, (W - VX) * 0.45)),
+      restyle: () => lines.restyle(),
+      hot: on => lines.hot(on),
       idle: () => [cm * vz + vx, cy * vz + vy],                     // when the pointer is away, the spotlight rests on the pin
       ring: tm => { if (!reduce) setRing(tm); },                   // called every frame, so the pulse is as smooth as the CSS ones
       update(sx, sy, tm, dt) { view.step(dt); if (!reduce) { drive(cars, dt, gap, place); cars.forEach(steer); } }
@@ -1340,11 +1344,81 @@
   }
   // ==== Plant & Equipment page (end) ====
 
+  // ---- thin map lines on a canvas, drawn at double detail and shrunk ----
+  // Two canvases lie under the drawing: the grey lines, and an orange copy that only shows inside the spotlight (the same fade as the SVG mask).
+  // The lines are drawn at 2x the screen's pixels and shrunk with smoothing, so a 1 px line is even along its whole length.
+  let lineCv = null;
+  function lineLayer(d) {
+    const dpr = window.devicePixelRatio || 1, left = Math.round(VX * dpr) / dpr;
+    const wo = Math.max(1, Math.ceil((W - left) * dpr)), ho = Math.max(1, Math.ceil(H * dpr));
+    const ss = wo * ho * 4 > 16e6 ? 1 : 2;                         // very large screens: single detail, so the canvas stays within what browsers allow
+    const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+    const big = mk(wo * ss, ho * ss), bx = big.getContext('2d'), P = { e: new Path2D(d.e), c: new Path2D(d.c), bd: new Path2D(d.bd) };
+    const grey = mk(wo, ho), orange = mk(wo, ho), lit = mk(wo, ho), gx = grey.getContext('2d'), ox = orange.getContext('2d'), lx = lit.getContext('2d');
+    for (const c of [grey, lit]) {
+      c.setAttribute('aria-hidden', 'true');
+      Object.assign(c.style, { position: 'fixed', left: left + 'px', top: '0', width: wo / dpr + 'px', height: ho / dpr + 'px', pointerEvents: 'none' });
+      svg.before(c);
+    }
+    lineCv = [grey, lit];
+    const col = {}, st = { z: 1, x: 0, y: 0, sx: null, sy: 0, r: 0, on: true, have: false };
+    const style = () => {
+      const cs = getComputedStyle(document.documentElement);
+      col.ink = 'rgb(' + cs.getPropertyValue('--ink-rgb').trim() + ')'; col.acc = cs.getPropertyValue('--accent').trim() || '#f77b1b';
+    };
+    const render = (color, a, tx, fast) => {
+      const c = fast ? tx : bx, k = dpr * (fast ? 1 : ss);
+      c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, c.canvas.width, c.canvas.height);
+      c.setTransform(k * st.z, 0, 0, k * st.z, k * (st.x - left), k * st.y);
+      c.lineCap = 'round'; c.lineJoin = 'round'; c.lineWidth = 1 / st.z; c.strokeStyle = color;   // a line keeps its width on screen when zoomed
+      c.globalAlpha = a[0]; c.stroke(P.e);
+      c.globalAlpha = a[1]; c.setLineDash([6 / st.z, 6 / st.z]); c.stroke(P.c); c.setLineDash([]);
+      c.globalAlpha = a[2]; c.stroke(P.bd);
+      c.globalAlpha = 1;
+      if (fast) return;
+      tx.setTransform(1, 0, 0, 1, 0, 0); tx.clearRect(0, 0, wo, ho);
+      tx.imageSmoothingEnabled = true; tx.imageSmoothingQuality = 'low';       // plain bilinear: at exactly 2:1 it is a plain 2x2 average, the same in every browser
+      tx.drawImage(big, 0, 0, wo, ho);
+    };
+    // the orange copy shows only inside the spotlight: full in the middle, 55% at half way, nothing at the edge
+    const light = () => {
+      lx.setTransform(1, 0, 0, 1, 0, 0); lx.clearRect(0, 0, wo, ho);
+      if (!st.on || st.sx === null) return;
+      const cx = (st.sx - left) * dpr, cy = st.sy * dpr, r = st.r * dpr;
+      const x0 = Math.max(0, Math.floor(cx - r)), y0 = Math.max(0, Math.floor(cy - r)), x1 = Math.min(wo, Math.ceil(cx + r)), y1 = Math.min(ho, Math.ceil(cy + r));
+      if (x1 <= x0 || y1 <= y0) return;
+      lx.globalCompositeOperation = 'source-over';
+      lx.drawImage(orange, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
+      const g = lx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.5, 'rgba(255,255,255,0.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      lx.globalCompositeOperation = 'destination-in'; lx.fillStyle = g; lx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      lx.globalCompositeOperation = 'source-over';
+    };
+    const paint = fast => { render(col.ink, [0.3, 0.14, 0.28], gx, fast); if (st.on) render(col.acc, [0.85, 0.85, 0.85], ox, fast); light(); };
+    // On a device that draws slowly (no graphics acceleration) the double detail is skipped while the map moves and drawn again once it settles.
+    let slow = false, late = 0, timer = 0;
+    style();
+    return {
+      view(z, x, y) {
+        if (z === st.z && x === st.x && y === st.y && st.have) return;
+        st.z = z; st.x = x; st.y = y;
+        const t0 = performance.now(), fast = slow && st.have;
+        st.have = true; paint(fast);
+        if (!slow) { late = performance.now() - t0 > 8 ? late + 1 : 0; if (late >= 4) slow = true; }
+        if (slow) { clearTimeout(timer); timer = setTimeout(() => { if (fast || slow) paint(false); }, 160); }
+      },
+      spot(x, y, r) { if (st.sx !== null && Math.abs(x - st.sx) < 0.02 && Math.abs(y - st.sy) < 0.02 && r === st.r) return; st.sx = x; st.sy = y; st.r = r; light(); },
+      restyle() { style(); if (st.have) paint(false); },
+      hot(on) { if (on === st.on) return; st.on = on; if (st.have) paint(false); }
+    };
+  }
+
   // ---- put a drawing on the page ----
   function build() {
     W = window.innerWidth; H = window.innerHeight;
     VX = kind === 'city' || W < 721 ? 0 : Math.min(960, W * 0.64);
     scene = null; spot = null;
+    if (lineCv) { lineCv.forEach(c => c.remove()); lineCv = null; }
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     svg.replaceChildren();
     if (kind !== 'city' && W < 721) return;       // phones: a plain solid page, no drawing
@@ -1422,6 +1496,7 @@
   }
 
   const moveSpot = (x, y) => {
+    if (scene.spotMove) scene.spotMove(x, y);
     if (scene.band) spot.setAttribute('x', r1(x - scene.spotR));
     else { spot.setAttribute('cx', r1(x)); spot.setAttribute('cy', r1(y)); }
   };
@@ -1436,6 +1511,7 @@
     const dark = isDark();
     themeBtn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
     themeMetas.forEach(m => m.setAttribute('content', dark ? '#0b1530' : '#ffffff'));
+    if (scene && scene.restyle) scene.restyle();
   }
   themeBtn.addEventListener('click', () => {
     const next = isDark() ? 'light' : 'dark';
@@ -1564,6 +1640,7 @@
   const still = () => {
     if (!scene) return;
     svg.querySelector('.hot').style.display = 'none';
+    if (scene.hot) scene.hot(false);
     scene.update(sx, sy, 0, 0, false);
   };
   if (reduce) still();
