@@ -13,6 +13,7 @@
     return n;
   };
   const r1 = n => Math.round(n * 10) / 10;
+  const r2 = n => Math.round(n * 100) / 100;
   const rng = seed => { let s = seed; return () => (s = s * 16807 % 2147483647) / 2147483647; };
   // the same cell always gets the same number, whatever the screen size
   const hash = (a, b, s) => {
@@ -696,12 +697,36 @@
           const x = P[i - 1][0] + (P[i][0] - P[i - 1][0]) * f + nx / nl * off, y = P[i - 1][1] + (P[i][1] - P[i - 1][1]) * f + ny / nl * off;
           let ok = inView(x, y, 30);
           if (ok) for (const q of roads) { if (q === rd) continue; const [dq, , qh] = dist(q, x, y); if (qh >= own - 0.01 && dq < qh + pad) { ok = false; break; } }
-          if (ok) { d += (pen ? 'L' : 'M') + r1(x) + ' ' + r1(y); pen = true; } else pen = false;
+          if (ok) { d += (pen ? 'L' : 'M') + r2(x) + ' ' + r2(y); pen = true; } else pen = false;
         }
       }
       return d;
     };
-    for (const L of outline) for (let i = 0; i < L.length; i += 2) { const [x, y] = T([L[i], L[i + 1]]); e += (i ? 'L' : 'M') + r1(x) + ' ' + r1(y); }
+    // The outline is a polyline traced from pixels, so its long straight edges have tiny bends and its curves show as flat facets once the
+    // map is zoomed. Each run is drawn as a smooth curve through the same points; a real corner (more than 25 degrees) stays sharp,
+    // so dead ends, junction corners and building-like turns keep their shape and every line still meets the next one.
+    const smooth = L => {
+      const P = [];
+      for (let i = 0; i < L.length; i += 2) { const q = T([L[i], L[i + 1]]); if (!P.length || Math.hypot(q[0] - P[P.length - 1][0], q[1] - P[P.length - 1][1]) > 0.01) P.push(q); }
+      const n = P.length, t = [];
+      for (let i = 0; i < n; i++) {
+        if (i === 0 || i === n - 1) { t.push(null); continue; }
+        const ax = P[i][0] - P[i - 1][0], ay = P[i][1] - P[i - 1][1], bx = P[i + 1][0] - P[i][0], by = P[i + 1][1] - P[i][1];
+        const turn = Math.abs(Math.atan2(ax * by - ay * bx, ax * bx + ay * by));
+        if (turn > 0.44) { t.push(null); continue; }
+        const dx = P[i + 1][0] - P[i - 1][0], dy = P[i + 1][1] - P[i - 1][1], l = Math.hypot(dx, dy) || 1;
+        t.push([dx / l, dy / l]);
+      }
+      let d = 'M' + r2(P[0][0]) + ' ' + r2(P[0][1]);
+      for (let i = 1; i < n; i++) {
+        const a = P[i - 1], b = P[i], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (!t[i - 1] && !t[i]) { d += 'L' + r2(b[0]) + ' ' + r2(b[1]); continue; }
+        const ux = (b[0] - a[0]) / (len || 1), uy = (b[1] - a[1]) / (len || 1), ta = t[i - 1] || [ux, uy], tb = t[i] || [ux, uy], k = len / 3;
+        d += 'C' + r2(a[0] + ta[0] * k) + ' ' + r2(a[1] + ta[1] * k) + ' ' + r2(b[0] - tb[0] * k) + ' ' + r2(b[1] - tb[1] * k) + ' ' + r2(b[0]) + ' ' + r2(b[1]);
+      }
+      return d;
+    };
+    for (const L of outline) e += smooth(L);
     for (const rd of roads) if (rd.main) c += walk(rd, 0, true, 4);
     const art = el('g', { class: 'ink' }, L.art);
     el('path', { d: e, 'stroke-opacity': 0.3 }, art);
@@ -714,7 +739,7 @@
       return { cx, cy, pts, r: Math.hypot(lw, ld) / 2 };
     };
     const pin = box(pc[0], pc[1], ang315, 60 * bs, 34 * bs);
-    const poly = b => 'M' + b.pts.map(p => r1(p[0]) + ' ' + r1(p[1])).join('L') + 'Z';
+    const poly = b => 'M' + b.pts.map(p => r2(p[0]) + ' ' + r2(p[1])).join('L') + 'Z';
     const hit = (a, b) => {                                         // two turned boxes overlap (or nearly)
       if (Math.hypot(a.cx - b.cx, a.cy - b.cy) > a.r + b.r) return false;
       for (const [A, B] of [[a, b], [b, a]]) for (let i = 0; i < 4; i++) {
